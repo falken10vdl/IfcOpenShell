@@ -3,6 +3,14 @@
 ## 09/12/26
 
 - Read conditions that leave some stiffness values unset; an unset value is free
+- Write the ties of connections in few occurrences: the rows of one equation, such as the members' x tied to the connection's, share one `LIAISON_GROUP` occurrence when their connections lie further apart than the model's tolerance, and Code_Aster pairs their nodes by position. A row of an eccentric relation keeps an occurrence of its own. The ties of point connections are written the same way, in place of one `LIAISON_DDL` occurrence each. A tower of 640 curve and 664 surface members ties 41,914 rows in 839 occurrences, in place of 41,914: its command file is 3.7 MB in place of 15.2 MB, and Code_Aster reads its ties in 172 s in place of 573 s, with the same results (displacements within 3e-7 mm)
+- Write each tie without its terms of coefficient exactly zero, `DDL_1 = ('DY',)` in place of three degrees of freedom with the coefficients (0.0, 1.0, 0.0), and with its first coefficient positive, the equation negated exactly where need be
+
+## 08/12/26
+
+- Fix relations along other axes that together repeat others, such as a support restraining x and y and a second support at the same point restraining along 45 degrees, both tied whole to one beam: their rows were all written and Code_Aster refused them as redundant. Where the axes of a connection's partial relations are not at right angles to each other, a row is left out when it depends on the rows kept before it, found by its rank; where they are, rows are checked axis by axis as before, and the command files are the same
+- Read a model and write its command file in time that grows with its size, not with its square: a connection is found by its id, and the points where connections end are tested against every connection at once. A tower (640 curve and 664 surface members, 3,679 connections) takes 19 s in place of about 340 s; the files written are the same
+- Mesh a model with many connections quickly: the Salome script makes the 0D elements of every connection node in one operation, then each connection's group of them, in place of one operation per connection whose cost grew with the mesh (86 ms each on a mesh of 74,000 nodes, now 0.2 ms); the results are the same
 
 ## 06/12/26
 
