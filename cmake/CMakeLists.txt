@@ -801,6 +801,16 @@ if(BUILD_IFCPYTHON OR BUILD_IFCAPI)
     add_subdirectory(../src/ifcwrap ifcwrap)
 endif()
 
+# WebAssembly can only round to nearest, so fesetround has no effect. CGAL then
+# widens each interval with nextafter. These are the targets that compile CGAL.
+if(WASM_BUILD AND WITH_CGAL)
+    foreach(cgal_target geometry_kernel_cgal geometry_kernel_cgal_simple svgfill IfcConvert ifcopenshell_wrapper)
+        if(TARGET ${cgal_target})
+            target_compile_definitions(${cgal_target} PRIVATE CGAL_ALWAYS_ROUND_TO_NEAREST)
+        endif()
+    endforeach()
+endif()
+
 if(BUILD_IFCGEOM)
     # install(FILES ${IFCGEOM_H_FILES}
     #     DESTINATION ${INCLUDEDIR}/ifcgeom
