@@ -105,8 +105,8 @@ class IfcCsv:
             headers = [None] * len(attributes)
 
         if include_global_id:
-            attributes.insert(0, "GlobalId")
-            headers.insert(0, "GlobalId")
+            attributes = ["GlobalId", *attributes]
+            headers = ["GlobalId", *headers]
 
         elements = list(elements)
         attributes, headers = self.expand_wildcard_attributes(attributes, headers, elements)
