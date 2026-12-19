@@ -22,6 +22,70 @@ def is_entity(inst):
         return isinstance(decl, ifcopenshell.ifcopenshell_wrapper.entity)
     return False
 
+def express_not(v):
+    return INDETERMINATE if is_indeterminate(v) else not v
+
+def aggregate_eq(a, b, eq):
+    if len(a) != len(b):
+        return False
+    if isinstance(a, set):
+        comparisons = [[eq(x, y) for y in b] for x in a]
+
+        def matches(allow_unknown):
+            assigned = [None] * len(b)
+
+            def assign(i, visited):
+                for j, result in enumerate(comparisons[i]):
+                    if j in visited or not (result is True or (allow_unknown and is_indeterminate(result))):
+                        continue
+                    visited.add(j)
+                    if assigned[j] is None or assign(assigned[j], visited):
+                        assigned[j] = i
+                        return True
+                return False
+            return all((assign(i, set()) for i in range(len(a))))
+        if matches(False):
+            return True
+        return INDETERMINATE if matches(True) else False
+    results = [eq(x, y) for x, y in zip(a, b)]
+    if any((result is False for result in results)):
+        return False
+    return INDETERMINATE if any(map(is_indeterminate, results)) else True
+
+def value_eq(a, b):
+    if is_indeterminate(a) or is_indeterminate(b):
+        return INDETERMINATE
+    if isinstance(a, ifcopenshell.entity_instance):
+        if is_entity(a):
+            if not is_entity(b):
+                return False
+            if a.is_a(True) != b.is_a(True):
+                return False
+            if a.identity() == b.identity():
+                return True
+            return a.get_info(recursive=True, include_identifier=False) == b.get_info(recursive=True, include_identifier=False)
+        a = a[0]
+    if isinstance(b, ifcopenshell.entity_instance):
+        if is_entity(b):
+            return False
+        b = b[0]
+    if isinstance(a, (list, tuple, set)) and isinstance(b, (list, tuple, set)):
+        return aggregate_eq(a, b, value_eq)
+    return a == b
+
+def identity_eq(a, b):
+    if is_indeterminate(a) or is_indeterminate(b):
+        return INDETERMINATE
+    if is_entity(a) or is_entity(b):
+        return is_entity(a) and is_entity(b) and (a.identity() == b.identity())
+    if isinstance(a, ifcopenshell.entity_instance):
+        a = a[0]
+    if isinstance(b, ifcopenshell.entity_instance):
+        b = b[0]
+    if isinstance(a, (list, tuple, set)) and isinstance(b, (list, tuple, set)):
+        return aggregate_eq(a, b, identity_eq)
+    return a == b
+
 def express_len(v):
     if isinstance(v, ifcopenshell.entity_instance) and (not is_entity(v)):
         v = v[0]
@@ -3838,7 +3902,7 @@ class Ifc2DCompositeCurve_WR2:
 
     @staticmethod
     def __call__(self):
-        assert (express_getattr(self, 'Dim', INDETERMINATE) == 2) is not False
+        assert value_eq(express_getattr(self, 'Dim', INDETERMINATE), 2) is not False
 
 class IfcActorRole_WR1:
     SCOPE = 'entity'
@@ -3848,7 +3912,7 @@ class IfcActorRole_WR1:
     @staticmethod
     def __call__(self):
         role = express_getattr(self, 'Role', INDETERMINATE)
-        assert (role != express_getattr(IfcRoleEnum, 'USERDEFINED', INDETERMINATE) or (role == express_getattr(IfcRoleEnum, 'USERDEFINED', INDETERMINATE) and exists(express_getattr(self, 'UserDefinedRole', INDETERMINATE)))) is not False
+        assert (express_not(value_eq(role, express_getattr(IfcRoleEnum, 'USERDEFINED', INDETERMINATE))) or (value_eq(role, express_getattr(IfcRoleEnum, 'USERDEFINED', INDETERMINATE)) and exists(express_getattr(self, 'UserDefinedRole', INDETERMINATE)))) is not False
 
 class IfcAddress_WR1:
     SCOPE = 'entity'
@@ -3858,7 +3922,7 @@ class IfcAddress_WR1:
     @staticmethod
     def __call__(self):
         purpose = express_getattr(self, 'Purpose', INDETERMINATE)
-        assert (not exists(purpose) or (purpose != express_getattr(IfcAddressTypeEnum, 'USERDEFINED', INDETERMINATE) or (purpose == express_getattr(IfcAddressTypeEnum, 'USERDEFINED', INDETERMINATE) and exists(express_getattr(self, 'UserDefinedPurpose', INDETERMINATE))))) is not False
+        assert (not exists(purpose) or (express_not(value_eq(purpose, express_getattr(IfcAddressTypeEnum, 'USERDEFINED', INDETERMINATE))) or (value_eq(purpose, express_getattr(IfcAddressTypeEnum, 'USERDEFINED', INDETERMINATE)) and exists(express_getattr(self, 'UserDefinedPurpose', INDETERMINATE))))) is not False
 
 class IfcAirTerminalBoxType_WR1:
     SCOPE = 'entity'
@@ -3868,7 +3932,7 @@ class IfcAirTerminalBoxType_WR1:
     @staticmethod
     def __call__(self):
         predefinedtype = express_getattr(self, 'PredefinedType', INDETERMINATE)
-        assert (predefinedtype != express_getattr(IfcAirTerminalBoxTypeEnum, 'USERDEFINED', INDETERMINATE) or (predefinedtype == express_getattr(IfcAirTerminalBoxTypeEnum, 'USERDEFINED', INDETERMINATE) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
+        assert (express_not(value_eq(predefinedtype, express_getattr(IfcAirTerminalBoxTypeEnum, 'USERDEFINED', INDETERMINATE))) or (value_eq(predefinedtype, express_getattr(IfcAirTerminalBoxTypeEnum, 'USERDEFINED', INDETERMINATE)) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
 
 class IfcAirTerminalType_WR1:
     SCOPE = 'entity'
@@ -3878,7 +3942,7 @@ class IfcAirTerminalType_WR1:
     @staticmethod
     def __call__(self):
         predefinedtype = express_getattr(self, 'PredefinedType', INDETERMINATE)
-        assert (predefinedtype != express_getattr(IfcAirTerminalTypeEnum, 'USERDEFINED', INDETERMINATE) or (predefinedtype == express_getattr(IfcAirTerminalTypeEnum, 'USERDEFINED', INDETERMINATE) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
+        assert (express_not(value_eq(predefinedtype, express_getattr(IfcAirTerminalTypeEnum, 'USERDEFINED', INDETERMINATE))) or (value_eq(predefinedtype, express_getattr(IfcAirTerminalTypeEnum, 'USERDEFINED', INDETERMINATE)) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
 
 class IfcAirToAirHeatRecoveryType_WR1:
     SCOPE = 'entity'
@@ -3888,7 +3952,7 @@ class IfcAirToAirHeatRecoveryType_WR1:
     @staticmethod
     def __call__(self):
         predefinedtype = express_getattr(self, 'PredefinedType', INDETERMINATE)
-        assert (predefinedtype != express_getattr(IfcAirToAirHeatRecoveryTypeEnum, 'USERDEFINED', INDETERMINATE) or (predefinedtype == express_getattr(IfcAirToAirHeatRecoveryTypeEnum, 'USERDEFINED', INDETERMINATE) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
+        assert (express_not(value_eq(predefinedtype, express_getattr(IfcAirToAirHeatRecoveryTypeEnum, 'USERDEFINED', INDETERMINATE))) or (value_eq(predefinedtype, express_getattr(IfcAirToAirHeatRecoveryTypeEnum, 'USERDEFINED', INDETERMINATE)) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
 
 class IfcAnnotationCurveOccurrence_WR31:
     SCOPE = 'entity'
@@ -3964,7 +4028,7 @@ class IfcArbitraryClosedProfileDef_WR1:
     @staticmethod
     def __call__(self):
         outercurve = express_getattr(self, 'OuterCurve', INDETERMINATE)
-        assert (express_getattr(outercurve, 'Dim', INDETERMINATE) == 2) is not False
+        assert value_eq(express_getattr(outercurve, 'Dim', INDETERMINATE), 2) is not False
 
 class IfcArbitraryClosedProfileDef_WR2:
     SCOPE = 'entity'
@@ -3993,7 +4057,7 @@ class IfcArbitraryOpenProfileDef_WR11:
 
     @staticmethod
     def __call__(self):
-        assert ('ifc2x3.ifccenterlineprofiledef' in typeof(self) or express_getattr(self, 'ProfileType', INDETERMINATE) == express_getattr(IfcProfileTypeEnum, 'CURVE', INDETERMINATE)) is not False
+        assert ('ifc2x3.ifccenterlineprofiledef' in typeof(self) or value_eq(express_getattr(self, 'ProfileType', INDETERMINATE), express_getattr(IfcProfileTypeEnum, 'CURVE', INDETERMINATE))) is not False
 
 class IfcArbitraryOpenProfileDef_WR12:
     SCOPE = 'entity'
@@ -4003,7 +4067,7 @@ class IfcArbitraryOpenProfileDef_WR12:
     @staticmethod
     def __call__(self):
         curve = express_getattr(self, 'Curve', INDETERMINATE)
-        assert (express_getattr(curve, 'Dim', INDETERMINATE) == 2) is not False
+        assert value_eq(express_getattr(curve, 'Dim', INDETERMINATE), 2) is not False
 
 class IfcArbitraryProfileDefWithVoids_WR1:
     SCOPE = 'entity'
@@ -4012,7 +4076,7 @@ class IfcArbitraryProfileDefWithVoids_WR1:
 
     @staticmethod
     def __call__(self):
-        assert (express_getattr(self, 'ProfileType', INDETERMINATE) == area) is not False
+        assert value_eq(express_getattr(self, 'ProfileType', INDETERMINATE), area) is not False
 
 class IfcArbitraryProfileDefWithVoids_WR2:
     SCOPE = 'entity'
@@ -4022,7 +4086,7 @@ class IfcArbitraryProfileDefWithVoids_WR2:
     @staticmethod
     def __call__(self):
         innercurves = express_getattr(self, 'InnerCurves', INDETERMINATE)
-        assert (sizeof([temp for temp in innercurves if express_getattr(temp, 'Dim', INDETERMINATE) != 2]) == 0) is not False
+        assert value_eq(sizeof([temp for temp in innercurves if express_not(value_eq(express_getattr(temp, 'Dim', INDETERMINATE), 2))]), 0) is not False
 
 class IfcArbitraryProfileDefWithVoids_WR3:
     SCOPE = 'entity'
@@ -4032,7 +4096,7 @@ class IfcArbitraryProfileDefWithVoids_WR3:
     @staticmethod
     def __call__(self):
         innercurves = express_getattr(self, 'InnerCurves', INDETERMINATE)
-        assert (sizeof([temp for temp in innercurves if 'ifc2x3.ifcline' in typeof(temp)]) == 0) is not False
+        assert value_eq(sizeof([temp for temp in innercurves if 'ifc2x3.ifcline' in typeof(temp)]), 0) is not False
 
 class IfcAsset_WR1:
     SCOPE = 'entity'
@@ -4041,7 +4105,7 @@ class IfcAsset_WR1:
 
     @staticmethod
     def __call__(self):
-        assert (sizeof([temp for temp in express_getattr(express_getattr(self, 'IsGroupedBy', INDETERMINATE), 'RelatedObjects', INDETERMINATE) if not 'ifc2x3.ifcelement' in typeof(temp)]) == 0) is not False
+        assert value_eq(sizeof([temp for temp in express_getattr(express_getattr(self, 'IsGroupedBy', INDETERMINATE), 'RelatedObjects', INDETERMINATE) if not 'ifc2x3.ifcelement' in typeof(temp)]), 0) is not False
 
 class IfcAxis1Placement_WR1:
     SCOPE = 'entity'
@@ -4051,7 +4115,7 @@ class IfcAxis1Placement_WR1:
     @staticmethod
     def __call__(self):
         axis = express_getattr(self, 'Axis', INDETERMINATE)
-        assert (not exists(axis) or express_getattr(axis, 'Dim', INDETERMINATE) == 3) is not False
+        assert (not exists(axis) or value_eq(express_getattr(axis, 'Dim', INDETERMINATE), 3)) is not False
 
 class IfcAxis1Placement_WR2:
     SCOPE = 'entity'
@@ -4060,7 +4124,7 @@ class IfcAxis1Placement_WR2:
 
     @staticmethod
     def __call__(self):
-        assert (express_getattr(express_getattr(self, 'Location', INDETERMINATE), 'Dim', INDETERMINATE) == 3) is not False
+        assert value_eq(express_getattr(express_getattr(self, 'Location', INDETERMINATE), 'Dim', INDETERMINATE), 3) is not False
 
 def calc_IfcAxis1Placement_Z(self):
     axis = express_getattr(self, 'Axis', INDETERMINATE)
@@ -4074,7 +4138,7 @@ class IfcAxis2Placement2D_WR1:
     @staticmethod
     def __call__(self):
         refdirection = express_getattr(self, 'RefDirection', INDETERMINATE)
-        assert (not exists(refdirection) or express_getattr(refdirection, 'Dim', INDETERMINATE) == 2) is not False
+        assert (not exists(refdirection) or value_eq(express_getattr(refdirection, 'Dim', INDETERMINATE), 2)) is not False
 
 class IfcAxis2Placement2D_WR2:
     SCOPE = 'entity'
@@ -4083,7 +4147,7 @@ class IfcAxis2Placement2D_WR2:
 
     @staticmethod
     def __call__(self):
-        assert (express_getattr(express_getattr(self, 'Location', INDETERMINATE), 'Dim', INDETERMINATE) == 2) is not False
+        assert value_eq(express_getattr(express_getattr(self, 'Location', INDETERMINATE), 'Dim', INDETERMINATE), 2) is not False
 
 def calc_IfcAxis2Placement2D_P(self):
     refdirection = express_getattr(self, 'RefDirection', INDETERMINATE)
@@ -4096,7 +4160,7 @@ class IfcAxis2Placement3D_WR1:
 
     @staticmethod
     def __call__(self):
-        assert (express_getattr(express_getattr(self, 'Location', INDETERMINATE), 'Dim', INDETERMINATE) == 3) is not False
+        assert value_eq(express_getattr(express_getattr(self, 'Location', INDETERMINATE), 'Dim', INDETERMINATE), 3) is not False
 
 class IfcAxis2Placement3D_WR2:
     SCOPE = 'entity'
@@ -4106,7 +4170,7 @@ class IfcAxis2Placement3D_WR2:
     @staticmethod
     def __call__(self):
         axis = express_getattr(self, 'Axis', INDETERMINATE)
-        assert (not exists(axis) or express_getattr(axis, 'Dim', INDETERMINATE) == 3) is not False
+        assert (not exists(axis) or value_eq(express_getattr(axis, 'Dim', INDETERMINATE), 3)) is not False
 
 class IfcAxis2Placement3D_WR3:
     SCOPE = 'entity'
@@ -4116,7 +4180,7 @@ class IfcAxis2Placement3D_WR3:
     @staticmethod
     def __call__(self):
         refdirection = express_getattr(self, 'RefDirection', INDETERMINATE)
-        assert (not exists(refdirection) or express_getattr(refdirection, 'Dim', INDETERMINATE) == 3) is not False
+        assert (not exists(refdirection) or value_eq(express_getattr(refdirection, 'Dim', INDETERMINATE), 3)) is not False
 
 class IfcAxis2Placement3D_WR4:
     SCOPE = 'entity'
@@ -4153,7 +4217,7 @@ class IfcBSplineCurve_WR41:
     @staticmethod
     def __call__(self):
         controlpointslist = express_getattr(self, 'ControlPointsList', INDETERMINATE)
-        assert (sizeof([temp for temp in controlpointslist if express_getattr(temp, 'Dim', INDETERMINATE) != express_getattr(express_getitem(controlpointslist, 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'Dim', INDETERMINATE)]) == 0) is not False
+        assert value_eq(sizeof([temp for temp in controlpointslist if express_not(value_eq(express_getattr(temp, 'Dim', INDETERMINATE), express_getattr(express_getitem(controlpointslist, 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'Dim', INDETERMINATE)))]), 0) is not False
 
 def calc_IfcBSplineCurve_ControlPoints(self):
     controlpointslist = express_getattr(self, 'ControlPointsList', INDETERMINATE)
@@ -4181,7 +4245,7 @@ class IfcBoilerType_WR1:
     @staticmethod
     def __call__(self):
         predefinedtype = express_getattr(self, 'PredefinedType', INDETERMINATE)
-        assert (predefinedtype != express_getattr(IfcBoilerTypeEnum, 'USERDEFINED', INDETERMINATE) or (predefinedtype == express_getattr(IfcBoilerTypeEnum, 'USERDEFINED', INDETERMINATE) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
+        assert (express_not(value_eq(predefinedtype, express_getattr(IfcBoilerTypeEnum, 'USERDEFINED', INDETERMINATE))) or (value_eq(predefinedtype, express_getattr(IfcBoilerTypeEnum, 'USERDEFINED', INDETERMINATE)) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
 
 class IfcBooleanClippingResult_WR1:
     SCOPE = 'entity'
@@ -4211,7 +4275,7 @@ class IfcBooleanClippingResult_WR3:
     @staticmethod
     def __call__(self):
         operator = express_getattr(self, 'Operator', INDETERMINATE)
-        assert (operator == difference) is not False
+        assert value_eq(operator, difference) is not False
 
 class IfcBooleanResult_WR1:
     SCOPE = 'entity'
@@ -4222,7 +4286,7 @@ class IfcBooleanResult_WR1:
     def __call__(self):
         firstoperand = express_getattr(self, 'FirstOperand', INDETERMINATE)
         secondoperand = express_getattr(self, 'SecondOperand', INDETERMINATE)
-        assert (express_getattr(firstoperand, 'Dim', INDETERMINATE) == express_getattr(secondoperand, 'Dim', INDETERMINATE)) is not False
+        assert value_eq(express_getattr(firstoperand, 'Dim', INDETERMINATE), express_getattr(secondoperand, 'Dim', INDETERMINATE)) is not False
 
 def calc_IfcBooleanResult_Dim(self):
     firstoperand = express_getattr(self, 'FirstOperand', INDETERMINATE)
@@ -4292,7 +4356,7 @@ class IfcCableCarrierFittingType_WR1:
     @staticmethod
     def __call__(self):
         predefinedtype = express_getattr(self, 'PredefinedType', INDETERMINATE)
-        assert (predefinedtype != express_getattr(IfcCableCarrierFittingTypeEnum, 'USERDEFINED', INDETERMINATE) or (predefinedtype == express_getattr(IfcCableCarrierFittingTypeEnum, 'USERDEFINED', INDETERMINATE) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
+        assert (express_not(value_eq(predefinedtype, express_getattr(IfcCableCarrierFittingTypeEnum, 'USERDEFINED', INDETERMINATE))) or (value_eq(predefinedtype, express_getattr(IfcCableCarrierFittingTypeEnum, 'USERDEFINED', INDETERMINATE)) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
 
 class IfcCalendarDate_WR21:
     SCOPE = 'entity'
@@ -4342,7 +4406,7 @@ class IfcCartesianTransformationOperator2D_WR1:
 
     @staticmethod
     def __call__(self):
-        assert (express_getattr(self, 'Dim', INDETERMINATE) == 2) is not False
+        assert value_eq(express_getattr(self, 'Dim', INDETERMINATE), 2) is not False
 
 class IfcCartesianTransformationOperator2D_WR2:
     SCOPE = 'entity'
@@ -4351,7 +4415,7 @@ class IfcCartesianTransformationOperator2D_WR2:
 
     @staticmethod
     def __call__(self):
-        assert (not exists(express_getattr(self, 'Axis1', INDETERMINATE)) or express_getattr(express_getattr(self, 'Axis1', INDETERMINATE), 'Dim', INDETERMINATE) == 2) is not False
+        assert (not exists(express_getattr(self, 'Axis1', INDETERMINATE)) or value_eq(express_getattr(express_getattr(self, 'Axis1', INDETERMINATE), 'Dim', INDETERMINATE), 2)) is not False
 
 class IfcCartesianTransformationOperator2D_WR3:
     SCOPE = 'entity'
@@ -4360,7 +4424,7 @@ class IfcCartesianTransformationOperator2D_WR3:
 
     @staticmethod
     def __call__(self):
-        assert (not exists(express_getattr(self, 'Axis2', INDETERMINATE)) or express_getattr(express_getattr(self, 'Axis2', INDETERMINATE), 'Dim', INDETERMINATE) == 2) is not False
+        assert (not exists(express_getattr(self, 'Axis2', INDETERMINATE)) or value_eq(express_getattr(express_getattr(self, 'Axis2', INDETERMINATE), 'Dim', INDETERMINATE), 2)) is not False
 
 def calc_IfcCartesianTransformationOperator2D_U(self):
     return IfcBaseAxis(2, express_getattr(self, 'Axis1', INDETERMINATE), express_getattr(self, 'Axis2', INDETERMINATE), None)
@@ -4386,7 +4450,7 @@ class IfcCartesianTransformationOperator3D_WR1:
 
     @staticmethod
     def __call__(self):
-        assert (express_getattr(self, 'Dim', INDETERMINATE) == 3) is not False
+        assert value_eq(express_getattr(self, 'Dim', INDETERMINATE), 3) is not False
 
 class IfcCartesianTransformationOperator3D_WR2:
     SCOPE = 'entity'
@@ -4395,7 +4459,7 @@ class IfcCartesianTransformationOperator3D_WR2:
 
     @staticmethod
     def __call__(self):
-        assert (not exists(express_getattr(self, 'Axis1', INDETERMINATE)) or express_getattr(express_getattr(self, 'Axis1', INDETERMINATE), 'Dim', INDETERMINATE) == 3) is not False
+        assert (not exists(express_getattr(self, 'Axis1', INDETERMINATE)) or value_eq(express_getattr(express_getattr(self, 'Axis1', INDETERMINATE), 'Dim', INDETERMINATE), 3)) is not False
 
 class IfcCartesianTransformationOperator3D_WR3:
     SCOPE = 'entity'
@@ -4404,7 +4468,7 @@ class IfcCartesianTransformationOperator3D_WR3:
 
     @staticmethod
     def __call__(self):
-        assert (not exists(express_getattr(self, 'Axis2', INDETERMINATE)) or express_getattr(express_getattr(self, 'Axis2', INDETERMINATE), 'Dim', INDETERMINATE) == 3) is not False
+        assert (not exists(express_getattr(self, 'Axis2', INDETERMINATE)) or value_eq(express_getattr(express_getattr(self, 'Axis2', INDETERMINATE), 'Dim', INDETERMINATE), 3)) is not False
 
 class IfcCartesianTransformationOperator3D_WR4:
     SCOPE = 'entity'
@@ -4414,7 +4478,7 @@ class IfcCartesianTransformationOperator3D_WR4:
     @staticmethod
     def __call__(self):
         axis3 = express_getattr(self, 'Axis3', INDETERMINATE)
-        assert (not exists(axis3) or express_getattr(axis3, 'Dim', INDETERMINATE) == 3) is not False
+        assert (not exists(axis3) or value_eq(express_getattr(axis3, 'Dim', INDETERMINATE), 3)) is not False
 
 def calc_IfcCartesianTransformationOperator3D_U(self):
     axis3 = express_getattr(self, 'Axis3', INDETERMINATE)
@@ -4456,7 +4520,7 @@ class IfcChillerType_WR1:
     @staticmethod
     def __call__(self):
         predefinedtype = express_getattr(self, 'PredefinedType', INDETERMINATE)
-        assert (predefinedtype != express_getattr(IfcChillerTypeEnum, 'USERDEFINED', INDETERMINATE) or (predefinedtype == express_getattr(IfcChillerTypeEnum, 'USERDEFINED', INDETERMINATE) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
+        assert (express_not(value_eq(predefinedtype, express_getattr(IfcChillerTypeEnum, 'USERDEFINED', INDETERMINATE))) or (value_eq(predefinedtype, express_getattr(IfcChillerTypeEnum, 'USERDEFINED', INDETERMINATE)) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
 
 class IfcCircleHollowProfileDef_WR1:
     SCOPE = 'entity'
@@ -4476,7 +4540,7 @@ class IfcCoilType_WR1:
     @staticmethod
     def __call__(self):
         predefinedtype = express_getattr(self, 'PredefinedType', INDETERMINATE)
-        assert (predefinedtype != express_getattr(IfcCoilTypeEnum, 'USERDEFINED', INDETERMINATE) or (predefinedtype == express_getattr(IfcCoilTypeEnum, 'USERDEFINED', INDETERMINATE) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
+        assert (express_not(value_eq(predefinedtype, express_getattr(IfcCoilTypeEnum, 'USERDEFINED', INDETERMINATE))) or (value_eq(predefinedtype, express_getattr(IfcCoilTypeEnum, 'USERDEFINED', INDETERMINATE)) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
 
 class IfcComplexProperty_WR21:
     SCOPE = 'entity'
@@ -4486,7 +4550,7 @@ class IfcComplexProperty_WR21:
     @staticmethod
     def __call__(self):
         hasproperties = express_getattr(self, 'HasProperties', INDETERMINATE)
-        assert (sizeof([temp for temp in hasproperties if self == temp]) == 0) is not False
+        assert value_eq(sizeof([temp for temp in hasproperties if identity_eq(self, temp)]), 0) is not False
 
 class IfcComplexProperty_WR22:
     SCOPE = 'entity'
@@ -4507,7 +4571,7 @@ class IfcCompositeCurve_WR41:
     def __call__(self):
         segments = express_getattr(self, 'Segments', INDETERMINATE)
         closedcurve = express_getattr(self, 'ClosedCurve', INDETERMINATE)
-        assert (not closedcurve and sizeof([temp for temp in segments if express_getattr(temp, 'Transition', INDETERMINATE) == discontinuous]) == 1 or (closedcurve and sizeof([temp for temp in segments if express_getattr(temp, 'Transition', INDETERMINATE) == discontinuous]) == 0)) is not False
+        assert (not closedcurve and value_eq(sizeof([temp for temp in segments if value_eq(express_getattr(temp, 'Transition', INDETERMINATE), discontinuous)]), 1) or (closedcurve and value_eq(sizeof([temp for temp in segments if value_eq(express_getattr(temp, 'Transition', INDETERMINATE), discontinuous)]), 0))) is not False
 
 class IfcCompositeCurve_WR42:
     SCOPE = 'entity'
@@ -4517,7 +4581,7 @@ class IfcCompositeCurve_WR42:
     @staticmethod
     def __call__(self):
         segments = express_getattr(self, 'Segments', INDETERMINATE)
-        assert (sizeof([temp for temp in segments if express_getattr(temp, 'Dim', INDETERMINATE) != express_getattr(express_getitem(segments, 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'Dim', INDETERMINATE)]) == 0) is not False
+        assert value_eq(sizeof([temp for temp in segments if express_not(value_eq(express_getattr(temp, 'Dim', INDETERMINATE), express_getattr(express_getitem(segments, 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'Dim', INDETERMINATE)))]), 0) is not False
 
 def calc_IfcCompositeCurve_NSegments(self):
     segments = express_getattr(self, 'Segments', INDETERMINATE)
@@ -4526,7 +4590,7 @@ def calc_IfcCompositeCurve_NSegments(self):
 def calc_IfcCompositeCurve_ClosedCurve(self):
     segments = express_getattr(self, 'Segments', INDETERMINATE)
     nsegments = express_getattr(self, 'NSegments', INDETERMINATE)
-    return express_getattr(express_getitem(segments, nsegments - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'Transition', INDETERMINATE) != discontinuous
+    return express_not(value_eq(express_getattr(express_getitem(segments, nsegments - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'Transition', INDETERMINATE), discontinuous))
 
 class IfcCompositeCurveSegment_WR1:
     SCOPE = 'entity'
@@ -4550,7 +4614,7 @@ class IfcCompositeProfileDef_WR1:
     @staticmethod
     def __call__(self):
         profiles = express_getattr(self, 'Profiles', INDETERMINATE)
-        assert (sizeof([temp for temp in profiles if express_getattr(temp, 'ProfileType', INDETERMINATE) != express_getattr(express_getitem(profiles, 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'ProfileType', INDETERMINATE)]) == 0) is not False
+        assert value_eq(sizeof([temp for temp in profiles if express_not(value_eq(express_getattr(temp, 'ProfileType', INDETERMINATE), express_getattr(express_getitem(profiles, 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'ProfileType', INDETERMINATE)))]), 0) is not False
 
 class IfcCompositeProfileDef_WR2:
     SCOPE = 'entity'
@@ -4560,7 +4624,7 @@ class IfcCompositeProfileDef_WR2:
     @staticmethod
     def __call__(self):
         profiles = express_getattr(self, 'Profiles', INDETERMINATE)
-        assert (sizeof([temp for temp in profiles if 'ifc2x3.ifccompositeprofiledef' in typeof(temp)]) == 0) is not False
+        assert value_eq(sizeof([temp for temp in profiles if 'ifc2x3.ifccompositeprofiledef' in typeof(temp)]), 0) is not False
 
 class IfcCompressorType_WR1:
     SCOPE = 'entity'
@@ -4570,7 +4634,7 @@ class IfcCompressorType_WR1:
     @staticmethod
     def __call__(self):
         predefinedtype = express_getattr(self, 'PredefinedType', INDETERMINATE)
-        assert (predefinedtype != express_getattr(IfcCompressorTypeEnum, 'USERDEFINED', INDETERMINATE) or (predefinedtype == express_getattr(IfcCompressorTypeEnum, 'USERDEFINED', INDETERMINATE) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
+        assert (express_not(value_eq(predefinedtype, express_getattr(IfcCompressorTypeEnum, 'USERDEFINED', INDETERMINATE))) or (value_eq(predefinedtype, express_getattr(IfcCompressorTypeEnum, 'USERDEFINED', INDETERMINATE)) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
 
 class IfcCondenserType_WR1:
     SCOPE = 'entity'
@@ -4580,7 +4644,7 @@ class IfcCondenserType_WR1:
     @staticmethod
     def __call__(self):
         predefinedtype = express_getattr(self, 'PredefinedType', INDETERMINATE)
-        assert (predefinedtype != express_getattr(IfcCondenserTypeEnum, 'USERDEFINED', INDETERMINATE) or (predefinedtype == express_getattr(IfcCondenserTypeEnum, 'USERDEFINED', INDETERMINATE) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
+        assert (express_not(value_eq(predefinedtype, express_getattr(IfcCondenserTypeEnum, 'USERDEFINED', INDETERMINATE))) or (value_eq(predefinedtype, express_getattr(IfcCondenserTypeEnum, 'USERDEFINED', INDETERMINATE)) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
 
 class IfcConditionCriterion_WR1:
     SCOPE = 'entity'
@@ -4599,7 +4663,7 @@ class IfcConstraint_WR11:
     @staticmethod
     def __call__(self):
         constraintgrade = express_getattr(self, 'ConstraintGrade', INDETERMINATE)
-        assert (constraintgrade != express_getattr(IfcConstraintEnum, 'USERDEFINED', INDETERMINATE) or (constraintgrade == express_getattr(IfcConstraintEnum, 'USERDEFINED', INDETERMINATE) and exists(express_getattr(self, 'UserDefinedGrade', INDETERMINATE)))) is not False
+        assert (express_not(value_eq(constraintgrade, express_getattr(IfcConstraintEnum, 'USERDEFINED', INDETERMINATE))) or (value_eq(constraintgrade, express_getattr(IfcConstraintEnum, 'USERDEFINED', INDETERMINATE)) and exists(express_getattr(self, 'UserDefinedGrade', INDETERMINATE)))) is not False
 
 class IfcConstraintAggregationRelationship_WR11:
     SCOPE = 'entity'
@@ -4610,7 +4674,7 @@ class IfcConstraintAggregationRelationship_WR11:
     def __call__(self):
         relatingconstraint = express_getattr(self, 'RelatingConstraint', INDETERMINATE)
         relatedconstraints = express_getattr(self, 'RelatedConstraints', INDETERMINATE)
-        assert (sizeof([temp for temp in relatedconstraints if temp == relatingconstraint]) == 0) is not False
+        assert value_eq(sizeof([temp for temp in relatedconstraints if identity_eq(temp, relatingconstraint)]), 0) is not False
 
 class IfcConstraintRelationship_WR11:
     SCOPE = 'entity'
@@ -4621,7 +4685,7 @@ class IfcConstraintRelationship_WR11:
     def __call__(self):
         relatingconstraint = express_getattr(self, 'RelatingConstraint', INDETERMINATE)
         relatedconstraints = express_getattr(self, 'RelatedConstraints', INDETERMINATE)
-        assert (sizeof([temp for temp in relatedconstraints if temp == relatingconstraint]) == 0) is not False
+        assert value_eq(sizeof([temp for temp in relatedconstraints if identity_eq(temp, relatingconstraint)]), 0) is not False
 
 class IfcConstructionMaterialResource_WR1:
     SCOPE = 'entity'
@@ -4639,7 +4703,7 @@ class IfcConstructionMaterialResource_WR2:
 
     @staticmethod
     def __call__(self):
-        assert (not exists(lambda: express_getitem(express_getattr(self, 'ResourceOf', INDETERMINATE), 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE)) or express_getattr(express_getitem(express_getattr(self, 'ResourceOf', INDETERMINATE), 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'RelatedObjectsType', INDETERMINATE) == express_getattr(IfcObjectTypeEnum, 'PRODUCT', INDETERMINATE)) is not False
+        assert (not exists(lambda: express_getitem(express_getattr(self, 'ResourceOf', INDETERMINATE), 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE)) or value_eq(express_getattr(express_getitem(express_getattr(self, 'ResourceOf', INDETERMINATE), 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'RelatedObjectsType', INDETERMINATE), express_getattr(IfcObjectTypeEnum, 'PRODUCT', INDETERMINATE))) is not False
 
 class IfcConstructionProductResource_WR1:
     SCOPE = 'entity'
@@ -4657,7 +4721,7 @@ class IfcConstructionProductResource_WR2:
 
     @staticmethod
     def __call__(self):
-        assert (not exists(lambda: express_getitem(express_getattr(self, 'ResourceOf', INDETERMINATE), 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE)) or express_getattr(express_getitem(express_getattr(self, 'ResourceOf', INDETERMINATE), 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'RelatedObjectsType', INDETERMINATE) == express_getattr(IfcObjectTypeEnum, 'PRODUCT', INDETERMINATE)) is not False
+        assert (not exists(lambda: express_getitem(express_getattr(self, 'ResourceOf', INDETERMINATE), 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE)) or value_eq(express_getattr(express_getitem(express_getattr(self, 'ResourceOf', INDETERMINATE), 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'RelatedObjectsType', INDETERMINATE), express_getattr(IfcObjectTypeEnum, 'PRODUCT', INDETERMINATE))) is not False
 
 class IfcCooledBeamType_WR1:
     SCOPE = 'entity'
@@ -4667,7 +4731,7 @@ class IfcCooledBeamType_WR1:
     @staticmethod
     def __call__(self):
         predefinedtype = express_getattr(self, 'PredefinedType', INDETERMINATE)
-        assert (predefinedtype != express_getattr(IfcCooledBeamTypeEnum, 'USERDEFINED', INDETERMINATE) or (predefinedtype == express_getattr(IfcCooledBeamTypeEnum, 'USERDEFINED', INDETERMINATE) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
+        assert (express_not(value_eq(predefinedtype, express_getattr(IfcCooledBeamTypeEnum, 'USERDEFINED', INDETERMINATE))) or (value_eq(predefinedtype, express_getattr(IfcCooledBeamTypeEnum, 'USERDEFINED', INDETERMINATE)) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
 
 class IfcCoolingTowerType_WR1:
     SCOPE = 'entity'
@@ -4677,7 +4741,7 @@ class IfcCoolingTowerType_WR1:
     @staticmethod
     def __call__(self):
         predefinedtype = express_getattr(self, 'PredefinedType', INDETERMINATE)
-        assert (predefinedtype != express_getattr(IfcCoolingTowerTypeEnum, 'USERDEFINED', INDETERMINATE) or (predefinedtype == express_getattr(IfcCoolingTowerTypeEnum, 'USERDEFINED', INDETERMINATE) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
+        assert (express_not(value_eq(predefinedtype, express_getattr(IfcCoolingTowerTypeEnum, 'USERDEFINED', INDETERMINATE))) or (value_eq(predefinedtype, express_getattr(IfcCoolingTowerTypeEnum, 'USERDEFINED', INDETERMINATE)) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
 
 class IfcCovering_WR61:
     SCOPE = 'entity'
@@ -4687,7 +4751,7 @@ class IfcCovering_WR61:
     @staticmethod
     def __call__(self):
         predefinedtype = express_getattr(self, 'PredefinedType', INDETERMINATE)
-        assert (not exists(predefinedtype) or predefinedtype != express_getattr(IfcCoveringTypeEnum, 'USERDEFINED', INDETERMINATE) or (predefinedtype == express_getattr(IfcCoveringTypeEnum, 'USERDEFINED', INDETERMINATE) and exists(express_getattr(self, 'ObjectType', INDETERMINATE)))) is not False
+        assert (not exists(predefinedtype) or express_not(value_eq(predefinedtype, express_getattr(IfcCoveringTypeEnum, 'USERDEFINED', INDETERMINATE))) or (value_eq(predefinedtype, express_getattr(IfcCoveringTypeEnum, 'USERDEFINED', INDETERMINATE)) and exists(express_getattr(self, 'ObjectType', INDETERMINATE)))) is not False
 
 def calc_IfcCsgPrimitive3D_Dim(self):
     return 3
@@ -4707,7 +4771,7 @@ class IfcCurveStyle_WR11:
     @staticmethod
     def __call__(self):
         curvewidth = express_getattr(self, 'CurveWidth', INDETERMINATE)
-        assert (not exists(curvewidth) or 'ifc2x3.ifcpositivelengthmeasure' in typeof(curvewidth) or ('ifc2x3.ifcdescriptivemeasure' in typeof(curvewidth) and curvewidth == 'by layer')) is not False
+        assert (not exists(curvewidth) or 'ifc2x3.ifcpositivelengthmeasure' in typeof(curvewidth) or ('ifc2x3.ifcdescriptivemeasure' in typeof(curvewidth) and value_eq(curvewidth, 'by layer'))) is not False
 
 class IfcCurveStyleFontPattern_WR01:
     SCOPE = 'entity'
@@ -4727,7 +4791,7 @@ class IfcDamperType_WR1:
     @staticmethod
     def __call__(self):
         predefinedtype = express_getattr(self, 'PredefinedType', INDETERMINATE)
-        assert (predefinedtype != express_getattr(IfcDamperTypeEnum, 'USERDEFINED', INDETERMINATE) or (predefinedtype == express_getattr(IfcDamperTypeEnum, 'USERDEFINED', INDETERMINATE) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
+        assert (express_not(value_eq(predefinedtype, express_getattr(IfcDamperTypeEnum, 'USERDEFINED', INDETERMINATE))) or (value_eq(predefinedtype, express_getattr(IfcDamperTypeEnum, 'USERDEFINED', INDETERMINATE)) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
 
 class IfcDerivedProfileDef_WR1:
     SCOPE = 'entity'
@@ -4737,7 +4801,7 @@ class IfcDerivedProfileDef_WR1:
     @staticmethod
     def __call__(self):
         parentprofile = express_getattr(self, 'ParentProfile', INDETERMINATE)
-        assert (express_getattr(self, 'ProfileType', INDETERMINATE) == express_getattr(parentprofile, 'ProfileType', INDETERMINATE)) is not False
+        assert value_eq(express_getattr(self, 'ProfileType', INDETERMINATE), express_getattr(parentprofile, 'ProfileType', INDETERMINATE)) is not False
 
 class IfcDerivedUnit_WR1:
     SCOPE = 'entity'
@@ -4747,7 +4811,7 @@ class IfcDerivedUnit_WR1:
     @staticmethod
     def __call__(self):
         elements = express_getattr(self, 'Elements', INDETERMINATE)
-        assert (sizeof(elements) > 1 or (sizeof(elements) == 1 and express_getattr(express_getitem(elements, 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'Exponent', INDETERMINATE) != 1)) is not False
+        assert (sizeof(elements) > 1 or (value_eq(sizeof(elements), 1) and express_not(value_eq(express_getattr(express_getitem(elements, 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'Exponent', INDETERMINATE), 1)))) is not False
 
 class IfcDerivedUnit_WR2:
     SCOPE = 'entity'
@@ -4757,7 +4821,7 @@ class IfcDerivedUnit_WR2:
     @staticmethod
     def __call__(self):
         unittype = express_getattr(self, 'UnitType', INDETERMINATE)
-        assert (unittype != express_getattr(IfcDerivedUnitEnum, 'USERDEFINED', INDETERMINATE) or (unittype == express_getattr(IfcDerivedUnitEnum, 'USERDEFINED', INDETERMINATE) and exists(express_getattr(self, 'UserDefinedType', INDETERMINATE)))) is not False
+        assert (express_not(value_eq(unittype, express_getattr(IfcDerivedUnitEnum, 'USERDEFINED', INDETERMINATE))) or (value_eq(unittype, express_getattr(IfcDerivedUnitEnum, 'USERDEFINED', INDETERMINATE)) and exists(express_getattr(self, 'UserDefinedType', INDETERMINATE)))) is not False
 
 def calc_IfcDerivedUnit_Dimensions(self):
     elements = express_getattr(self, 'Elements', INDETERMINATE)
@@ -4779,7 +4843,7 @@ class IfcDimensionCalloutRelationship_WR12:
 
     @staticmethod
     def __call__(self):
-        assert (sizeof(typeof(express_getattr(self, 'RelatingDraughtingCallout', INDETERMINATE)) * ['ifc2x3.ifcangulardimension', 'ifc2x3.ifcdiameterdimension', 'ifc2x3.ifclineardimension', 'ifc2x3.ifcradiusdimension']) == 1) is not False
+        assert value_eq(sizeof(typeof(express_getattr(self, 'RelatingDraughtingCallout', INDETERMINATE)) * ['ifc2x3.ifcangulardimension', 'ifc2x3.ifcdiameterdimension', 'ifc2x3.ifclineardimension', 'ifc2x3.ifcradiusdimension']), 1) is not False
 
 class IfcDimensionCalloutRelationship_WR13:
     SCOPE = 'entity'
@@ -4806,7 +4870,7 @@ class IfcDimensionCurve_WR52:
 
     @staticmethod
     def __call__(self):
-        assert (sizeof([dct1 for dct1 in usedin(self, 'ifc2x3.' + 'ifcterminatorsymbol.annotatedcurve') if express_getattr(dct1, 'Role', INDETERMINATE) == express_getattr(IfcDimensionExtentUsage, 'ORIGIN', INDETERMINATE)]) <= 1 and sizeof([dct2 for dct2 in usedin(self, 'ifc2x3.' + 'ifcterminatorsymbol.annotatedcurve') if express_getattr(dct2, 'Role', INDETERMINATE) == express_getattr(IfcDimensionExtentUsage, 'TARGET', INDETERMINATE)]) <= 1) is not False
+        assert (sizeof([dct1 for dct1 in usedin(self, 'ifc2x3.' + 'ifcterminatorsymbol.annotatedcurve') if value_eq(express_getattr(dct1, 'Role', INDETERMINATE), express_getattr(IfcDimensionExtentUsage, 'ORIGIN', INDETERMINATE))]) <= 1 and sizeof([dct2 for dct2 in usedin(self, 'ifc2x3.' + 'ifcterminatorsymbol.annotatedcurve') if value_eq(express_getattr(dct2, 'Role', INDETERMINATE), express_getattr(IfcDimensionExtentUsage, 'TARGET', INDETERMINATE))]) <= 1) is not False
 
 class IfcDimensionCurve_WR53:
     SCOPE = 'entity'
@@ -4816,7 +4880,7 @@ class IfcDimensionCurve_WR53:
     @staticmethod
     def __call__(self):
         annotatedbysymbols = express_getattr(self, 'AnnotatedBySymbols', INDETERMINATE)
-        assert (sizeof([dct for dct in annotatedbysymbols if not 'ifc2x3.ifcdimensioncurveterminator' in typeof(dct)]) == 0) is not False
+        assert value_eq(sizeof([dct for dct in annotatedbysymbols if not 'ifc2x3.ifcdimensioncurveterminator' in typeof(dct)]), 0) is not False
 
 class IfcDimensionCurveDirectedCallout_WR41:
     SCOPE = 'entity'
@@ -4825,7 +4889,7 @@ class IfcDimensionCurveDirectedCallout_WR41:
 
     @staticmethod
     def __call__(self):
-        assert (sizeof([dc for dc in express_getattr(self, 'Contents', INDETERMINATE) if 'ifc2x3.ifcdimensioncurve' in typeof(dc)]) == 1) is not False
+        assert value_eq(sizeof([dc for dc in express_getattr(self, 'Contents', INDETERMINATE) if 'ifc2x3.ifcdimensioncurve' in typeof(dc)]), 1) is not False
 
 class IfcDimensionCurveDirectedCallout_WR42:
     SCOPE = 'entity'
@@ -4862,7 +4926,7 @@ class IfcDimensionPair_WR12:
 
     @staticmethod
     def __call__(self):
-        assert (sizeof(typeof(express_getattr(self, 'RelatingDraughtingCallout', INDETERMINATE)) * ['ifc2x3.ifcangulardimension', 'ifc2x3.ifcdiameterdimension', 'ifc2x3.ifclineardimension', 'ifc2x3.ifcradiusdimension']) == 1) is not False
+        assert value_eq(sizeof(typeof(express_getattr(self, 'RelatingDraughtingCallout', INDETERMINATE)) * ['ifc2x3.ifcangulardimension', 'ifc2x3.ifcdiameterdimension', 'ifc2x3.ifclineardimension', 'ifc2x3.ifcradiusdimension']), 1) is not False
 
 class IfcDimensionPair_WR13:
     SCOPE = 'entity'
@@ -4871,7 +4935,7 @@ class IfcDimensionPair_WR13:
 
     @staticmethod
     def __call__(self):
-        assert (sizeof(typeof(express_getattr(self, 'RelatedDraughtingCallout', INDETERMINATE)) * ['ifc2x3.ifcangulardimension', 'ifc2x3.ifcdiameterdimension', 'ifc2x3.ifclineardimension', 'ifc2x3.ifcradiusdimension']) == 1) is not False
+        assert value_eq(sizeof(typeof(express_getattr(self, 'RelatedDraughtingCallout', INDETERMINATE)) * ['ifc2x3.ifcangulardimension', 'ifc2x3.ifcdiameterdimension', 'ifc2x3.ifclineardimension', 'ifc2x3.ifcradiusdimension']), 1) is not False
 
 def calc_IfcDirection_Dim(self):
     directionratios = express_getattr(self, 'DirectionRatios', INDETERMINATE)
@@ -4996,7 +5060,7 @@ class IfcDuctFittingType_WR2:
     @staticmethod
     def __call__(self):
         predefinedtype = express_getattr(self, 'PredefinedType', INDETERMINATE)
-        assert (predefinedtype != express_getattr(IfcDuctFittingTypeEnum, 'USERDEFINED', INDETERMINATE) or (predefinedtype == express_getattr(IfcDuctFittingTypeEnum, 'USERDEFINED', INDETERMINATE) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
+        assert (express_not(value_eq(predefinedtype, express_getattr(IfcDuctFittingTypeEnum, 'USERDEFINED', INDETERMINATE))) or (value_eq(predefinedtype, express_getattr(IfcDuctFittingTypeEnum, 'USERDEFINED', INDETERMINATE)) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
 
 class IfcDuctSegmentType_WR1:
     SCOPE = 'entity'
@@ -5006,7 +5070,7 @@ class IfcDuctSegmentType_WR1:
     @staticmethod
     def __call__(self):
         predefinedtype = express_getattr(self, 'PredefinedType', INDETERMINATE)
-        assert (predefinedtype != express_getattr(IfcDuctSegmentTypeEnum, 'USERDEFINED', INDETERMINATE) or (predefinedtype == express_getattr(IfcDuctSegmentTypeEnum, 'USERDEFINED', INDETERMINATE) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
+        assert (express_not(value_eq(predefinedtype, express_getattr(IfcDuctSegmentTypeEnum, 'USERDEFINED', INDETERMINATE))) or (value_eq(predefinedtype, express_getattr(IfcDuctSegmentTypeEnum, 'USERDEFINED', INDETERMINATE)) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
 
 class IfcDuctSilencerType_WR1:
     SCOPE = 'entity'
@@ -5016,7 +5080,7 @@ class IfcDuctSilencerType_WR1:
     @staticmethod
     def __call__(self):
         predefinedtype = express_getattr(self, 'PredefinedType', INDETERMINATE)
-        assert (predefinedtype != express_getattr(IfcDuctSilencerTypeEnum, 'USERDEFINED', INDETERMINATE) or (predefinedtype == express_getattr(IfcDuctSilencerTypeEnum, 'USERDEFINED', INDETERMINATE) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
+        assert (express_not(value_eq(predefinedtype, express_getattr(IfcDuctSilencerTypeEnum, 'USERDEFINED', INDETERMINATE))) or (value_eq(predefinedtype, express_getattr(IfcDuctSilencerTypeEnum, 'USERDEFINED', INDETERMINATE)) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
 
 class IfcEdgeLoop_WR1:
     SCOPE = 'entity'
@@ -5027,7 +5091,7 @@ class IfcEdgeLoop_WR1:
     def __call__(self):
         edgelist = express_getattr(self, 'EdgeList', INDETERMINATE)
         ne = express_getattr(self, 'Ne', INDETERMINATE)
-        assert (express_getattr(express_getitem(edgelist, 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'EdgeStart', INDETERMINATE) == express_getattr(express_getitem(edgelist, ne - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'EdgeEnd', INDETERMINATE)) is not False
+        assert identity_eq(express_getattr(express_getitem(edgelist, 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'EdgeStart', INDETERMINATE), express_getattr(express_getitem(edgelist, ne - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'EdgeEnd', INDETERMINATE)) is not False
 
 class IfcEdgeLoop_WR2:
     SCOPE = 'entity'
@@ -5050,7 +5114,7 @@ class IfcElectricDistributionPoint_WR31:
     @staticmethod
     def __call__(self):
         distributionpointfunction = express_getattr(self, 'DistributionPointFunction', INDETERMINATE)
-        assert (distributionpointfunction != express_getattr(IfcElectricDistributionPointFunctionEnum, 'USERDEFINED', INDETERMINATE) or (distributionpointfunction == express_getattr(IfcElectricDistributionPointFunctionEnum, 'USERDEFINED', INDETERMINATE) and exists(express_getattr(self, 'UserDefinedFunction', INDETERMINATE)))) is not False
+        assert (express_not(value_eq(distributionpointfunction, express_getattr(IfcElectricDistributionPointFunctionEnum, 'USERDEFINED', INDETERMINATE))) or (value_eq(distributionpointfunction, express_getattr(IfcElectricDistributionPointFunctionEnum, 'USERDEFINED', INDETERMINATE)) and exists(express_getattr(self, 'UserDefinedFunction', INDETERMINATE)))) is not False
 
 class IfcElementAssembly_WR1:
     SCOPE = 'entity'
@@ -5060,7 +5124,7 @@ class IfcElementAssembly_WR1:
     @staticmethod
     def __call__(self):
         predefinedtype = express_getattr(self, 'PredefinedType', INDETERMINATE)
-        assert (predefinedtype != express_getattr(IfcElementAssemblyTypeEnum, 'USERDEFINED', INDETERMINATE) or (predefinedtype == express_getattr(IfcElementAssemblyTypeEnum, 'USERDEFINED', INDETERMINATE) and exists(express_getattr(self, 'ObjectType', INDETERMINATE)))) is not False
+        assert (express_not(value_eq(predefinedtype, express_getattr(IfcElementAssemblyTypeEnum, 'USERDEFINED', INDETERMINATE))) or (value_eq(predefinedtype, express_getattr(IfcElementAssemblyTypeEnum, 'USERDEFINED', INDETERMINATE)) and exists(express_getattr(self, 'ObjectType', INDETERMINATE)))) is not False
 
 def calc_IfcElementarySurface_Dim(self):
     position = express_getattr(self, 'Position', INDETERMINATE)
@@ -5074,7 +5138,7 @@ class IfcEnvironmentalImpactValue_WR1:
     @staticmethod
     def __call__(self):
         category = express_getattr(self, 'Category', INDETERMINATE)
-        assert (category != express_getattr(IfcEnvironmentalImpactCategoryEnum, 'USERDEFINED', INDETERMINATE) or (category == express_getattr(IfcEnvironmentalImpactCategoryEnum, 'USERDEFINED', INDETERMINATE) and exists(express_getattr(self, 'UserDefinedCategory', INDETERMINATE)))) is not False
+        assert (express_not(value_eq(category, express_getattr(IfcEnvironmentalImpactCategoryEnum, 'USERDEFINED', INDETERMINATE))) or (value_eq(category, express_getattr(IfcEnvironmentalImpactCategoryEnum, 'USERDEFINED', INDETERMINATE)) and exists(express_getattr(self, 'UserDefinedCategory', INDETERMINATE)))) is not False
 
 class IfcEvaporativeCoolerType_WR1:
     SCOPE = 'entity'
@@ -5084,7 +5148,7 @@ class IfcEvaporativeCoolerType_WR1:
     @staticmethod
     def __call__(self):
         predefinedtype = express_getattr(self, 'PredefinedType', INDETERMINATE)
-        assert (predefinedtype != express_getattr(IfcEvaporativeCoolerTypeEnum, 'USERDEFINED', INDETERMINATE) or (predefinedtype == express_getattr(IfcEvaporativeCoolerTypeEnum, 'USERDEFINED', INDETERMINATE) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
+        assert (express_not(value_eq(predefinedtype, express_getattr(IfcEvaporativeCoolerTypeEnum, 'USERDEFINED', INDETERMINATE))) or (value_eq(predefinedtype, express_getattr(IfcEvaporativeCoolerTypeEnum, 'USERDEFINED', INDETERMINATE)) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
 
 class IfcEvaporatorType_WR1:
     SCOPE = 'entity'
@@ -5094,7 +5158,7 @@ class IfcEvaporatorType_WR1:
     @staticmethod
     def __call__(self):
         predefinedtype = express_getattr(self, 'PredefinedType', INDETERMINATE)
-        assert (predefinedtype != express_getattr(IfcEvaporatorTypeEnum, 'USERDEFINED', INDETERMINATE) or (predefinedtype == express_getattr(IfcEvaporatorTypeEnum, 'USERDEFINED', INDETERMINATE) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
+        assert (express_not(value_eq(predefinedtype, express_getattr(IfcEvaporatorTypeEnum, 'USERDEFINED', INDETERMINATE))) or (value_eq(predefinedtype, express_getattr(IfcEvaporatorTypeEnum, 'USERDEFINED', INDETERMINATE)) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
 
 class IfcExternalReference_WR1:
     SCOPE = 'entity'
@@ -5115,7 +5179,7 @@ class IfcExtrudedAreaSolid_WR31:
 
     @staticmethod
     def __call__(self):
-        assert (IfcDotProduct(IfcDirection(DirectionRatios=[0.0, 0.0, 1.0]), express_getattr(self, 'ExtrudedDirection', INDETERMINATE)) != 0.0) is not False
+        assert express_not(value_eq(IfcDotProduct(IfcDirection(DirectionRatios=[0.0, 0.0, 1.0]), express_getattr(self, 'ExtrudedDirection', INDETERMINATE)), 0.0)) is not False
 
 class IfcFace_WR1:
     SCOPE = 'entity'
@@ -5138,7 +5202,7 @@ class IfcFanType_WR1:
     @staticmethod
     def __call__(self):
         predefinedtype = express_getattr(self, 'PredefinedType', INDETERMINATE)
-        assert (predefinedtype != express_getattr(IfcFanTypeEnum, 'USERDEFINED', INDETERMINATE) or (predefinedtype == express_getattr(IfcFanTypeEnum, 'USERDEFINED', INDETERMINATE) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
+        assert (express_not(value_eq(predefinedtype, express_getattr(IfcFanTypeEnum, 'USERDEFINED', INDETERMINATE))) or (value_eq(predefinedtype, express_getattr(IfcFanTypeEnum, 'USERDEFINED', INDETERMINATE)) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
 
 class IfcFillAreaStyle_WR11:
     SCOPE = 'entity'
@@ -5185,7 +5249,7 @@ class IfcFillAreaStyleHatching_WR22:
     @staticmethod
     def __call__(self):
         patternstart = express_getattr(self, 'PatternStart', INDETERMINATE)
-        assert (not exists(patternstart) or express_getattr(patternstart, 'Dim', INDETERMINATE) == 2) is not False
+        assert (not exists(patternstart) or value_eq(express_getattr(patternstart, 'Dim', INDETERMINATE), 2)) is not False
 
 class IfcFillAreaStyleHatching_WR23:
     SCOPE = 'entity'
@@ -5195,7 +5259,7 @@ class IfcFillAreaStyleHatching_WR23:
     @staticmethod
     def __call__(self):
         pointofreferencehatchline = express_getattr(self, 'PointOfReferenceHatchLine', INDETERMINATE)
-        assert (not exists(pointofreferencehatchline) or express_getattr(pointofreferencehatchline, 'Dim', INDETERMINATE) == 2) is not False
+        assert (not exists(pointofreferencehatchline) or value_eq(express_getattr(pointofreferencehatchline, 'Dim', INDETERMINATE), 2)) is not False
 
 class IfcFilterType_WR1:
     SCOPE = 'entity'
@@ -5205,7 +5269,7 @@ class IfcFilterType_WR1:
     @staticmethod
     def __call__(self):
         predefinedtype = express_getattr(self, 'PredefinedType', INDETERMINATE)
-        assert (predefinedtype != express_getattr(IfcFilterTypeEnum, 'USERDEFINED', INDETERMINATE) or (predefinedtype == express_getattr(IfcFilterTypeEnum, 'USERDEFINED', INDETERMINATE) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
+        assert (express_not(value_eq(predefinedtype, express_getattr(IfcFilterTypeEnum, 'USERDEFINED', INDETERMINATE))) or (value_eq(predefinedtype, express_getattr(IfcFilterTypeEnum, 'USERDEFINED', INDETERMINATE)) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
 
 class IfcFlowMeterType_WR1:
     SCOPE = 'entity'
@@ -5215,7 +5279,7 @@ class IfcFlowMeterType_WR1:
     @staticmethod
     def __call__(self):
         predefinedtype = express_getattr(self, 'PredefinedType', INDETERMINATE)
-        assert (predefinedtype != express_getattr(IfcFlowMeterTypeEnum, 'USERDEFINED', INDETERMINATE) or (predefinedtype == express_getattr(IfcFlowMeterTypeEnum, 'USERDEFINED', INDETERMINATE) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
+        assert (express_not(value_eq(predefinedtype, express_getattr(IfcFlowMeterTypeEnum, 'USERDEFINED', INDETERMINATE))) or (value_eq(predefinedtype, express_getattr(IfcFlowMeterTypeEnum, 'USERDEFINED', INDETERMINATE)) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
 
 class IfcFooting_WR1:
     SCOPE = 'entity'
@@ -5225,7 +5289,7 @@ class IfcFooting_WR1:
     @staticmethod
     def __call__(self):
         predefinedtype = express_getattr(self, 'PredefinedType', INDETERMINATE)
-        assert (predefinedtype != express_getattr(IfcFootingTypeEnum, 'USERDEFINED', INDETERMINATE) or (predefinedtype == express_getattr(IfcFootingTypeEnum, 'USERDEFINED', INDETERMINATE) and exists(express_getattr(self, 'ObjectType', INDETERMINATE)))) is not False
+        assert (express_not(value_eq(predefinedtype, express_getattr(IfcFootingTypeEnum, 'USERDEFINED', INDETERMINATE))) or (value_eq(predefinedtype, express_getattr(IfcFootingTypeEnum, 'USERDEFINED', INDETERMINATE)) and exists(express_getattr(self, 'ObjectType', INDETERMINATE)))) is not False
 
 class IfcGasTerminalType_WR1:
     SCOPE = 'entity'
@@ -5235,7 +5299,7 @@ class IfcGasTerminalType_WR1:
     @staticmethod
     def __call__(self):
         predefinedtype = express_getattr(self, 'PredefinedType', INDETERMINATE)
-        assert (predefinedtype != express_getattr(IfcGasTerminalTypeEnum, 'USERDEFINED', INDETERMINATE) or (predefinedtype == express_getattr(IfcGasTerminalTypeEnum, 'USERDEFINED', INDETERMINATE) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
+        assert (express_not(value_eq(predefinedtype, express_getattr(IfcGasTerminalTypeEnum, 'USERDEFINED', INDETERMINATE))) or (value_eq(predefinedtype, express_getattr(IfcGasTerminalTypeEnum, 'USERDEFINED', INDETERMINATE)) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
 
 class IfcGeneralProfileProperties_WR1:
     SCOPE = 'entity'
@@ -5254,7 +5318,7 @@ class IfcGeometricCurveSet_WR1:
 
     @staticmethod
     def __call__(self):
-        assert (sizeof([temp for temp in express_getattr(self, 'Elements', INDETERMINATE) if 'ifc2x3.ifcsurface' in typeof(temp)]) == 0) is not False
+        assert value_eq(sizeof([temp for temp in express_getattr(self, 'Elements', INDETERMINATE) if 'ifc2x3.ifcsurface' in typeof(temp)]), 0) is not False
 
 class IfcGeometricRepresentationSubContext_WR31:
     SCOPE = 'entity'
@@ -5275,7 +5339,7 @@ class IfcGeometricRepresentationSubContext_WR32:
     def __call__(self):
         targetview = express_getattr(self, 'TargetView', INDETERMINATE)
         userdefinedtargetview = express_getattr(self, 'UserDefinedTargetView', INDETERMINATE)
-        assert (targetview != express_getattr(IfcGeometricProjectionEnum, 'USERDEFINED', INDETERMINATE) or (targetview == express_getattr(IfcGeometricProjectionEnum, 'USERDEFINED', INDETERMINATE) and exists(userdefinedtargetview))) is not False
+        assert (express_not(value_eq(targetview, express_getattr(IfcGeometricProjectionEnum, 'USERDEFINED', INDETERMINATE))) or (value_eq(targetview, express_getattr(IfcGeometricProjectionEnum, 'USERDEFINED', INDETERMINATE)) and exists(userdefinedtargetview))) is not False
 
 def calc_IfcGeometricRepresentationSubContext_WorldCoordinateSystem(self):
     parentcontext = express_getattr(self, 'ParentContext', INDETERMINATE)
@@ -5301,7 +5365,7 @@ class IfcGeometricSet_WR21:
     @staticmethod
     def __call__(self):
         elements = express_getattr(self, 'Elements', INDETERMINATE)
-        assert (sizeof([temp for temp in elements if express_getattr(temp, 'Dim', INDETERMINATE) != express_getattr(express_getitem(elements, 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'Dim', INDETERMINATE)]) == 0) is not False
+        assert value_eq(sizeof([temp for temp in elements if express_not(value_eq(express_getattr(temp, 'Dim', INDETERMINATE), express_getattr(express_getitem(elements, 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'Dim', INDETERMINATE)))]), 0) is not False
 
 def calc_IfcGeometricSet_Dim(self):
     elements = express_getattr(self, 'Elements', INDETERMINATE)
@@ -5324,7 +5388,7 @@ class IfcGridAxis_WR1:
     @staticmethod
     def __call__(self):
         axiscurve = express_getattr(self, 'AxisCurve', INDETERMINATE)
-        assert (express_getattr(axiscurve, 'Dim', INDETERMINATE) == 2) is not False
+        assert value_eq(express_getattr(axiscurve, 'Dim', INDETERMINATE), 2) is not False
 
 class IfcGridAxis_WR2:
     SCOPE = 'entity'
@@ -5336,7 +5400,7 @@ class IfcGridAxis_WR2:
         partofw = express_getattr(self, 'PartOfW', INDETERMINATE)
         partofv = express_getattr(self, 'PartOfV', INDETERMINATE)
         partofu = express_getattr(self, 'PartOfU', INDETERMINATE)
-        assert (sizeof(partofu) == 1) ^ (sizeof(partofv) == 1) ^ (sizeof(partofw) == 1) is not False
+        assert value_eq(sizeof(partofu), 1) ^ value_eq(sizeof(partofv), 1) ^ value_eq(sizeof(partofw), 1) is not False
 
 def calc_IfcHalfSpaceSolid_Dim(self):
     return 3
@@ -5349,7 +5413,7 @@ class IfcHeatExchangerType_WR1:
     @staticmethod
     def __call__(self):
         predefinedtype = express_getattr(self, 'PredefinedType', INDETERMINATE)
-        assert (predefinedtype != express_getattr(IfcHeatExchangerTypeEnum, 'USERDEFINED', INDETERMINATE) or (predefinedtype == express_getattr(IfcHeatExchangerTypeEnum, 'USERDEFINED', INDETERMINATE) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
+        assert (express_not(value_eq(predefinedtype, express_getattr(IfcHeatExchangerTypeEnum, 'USERDEFINED', INDETERMINATE))) or (value_eq(predefinedtype, express_getattr(IfcHeatExchangerTypeEnum, 'USERDEFINED', INDETERMINATE)) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
 
 class IfcHumidifierType_WR1:
     SCOPE = 'entity'
@@ -5359,7 +5423,7 @@ class IfcHumidifierType_WR1:
     @staticmethod
     def __call__(self):
         predefinedtype = express_getattr(self, 'PredefinedType', INDETERMINATE)
-        assert (predefinedtype != express_getattr(IfcHumidifierTypeEnum, 'USERDEFINED', INDETERMINATE) or (predefinedtype == express_getattr(IfcHumidifierTypeEnum, 'USERDEFINED', INDETERMINATE) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
+        assert (express_not(value_eq(predefinedtype, express_getattr(IfcHumidifierTypeEnum, 'USERDEFINED', INDETERMINATE))) or (value_eq(predefinedtype, express_getattr(IfcHumidifierTypeEnum, 'USERDEFINED', INDETERMINATE)) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
 
 class IfcIShapeProfileDef_WR1:
     SCOPE = 'entity'
@@ -5404,7 +5468,7 @@ class IfcInventory_WR41:
 
     @staticmethod
     def __call__(self):
-        assert (sizeof([temp for temp in express_getattr(express_getattr(self, 'IsGroupedBy', INDETERMINATE), 'RelatedObjects', INDETERMINATE) if not ('ifc2x3.ifcspace' in typeof(temp) or 'ifc2x3.ifcasset' in typeof(temp) or 'ifc2x3.ifcfurnishingelement' in typeof(temp))]) == 0) is not False
+        assert value_eq(sizeof([temp for temp in express_getattr(express_getattr(self, 'IsGroupedBy', INDETERMINATE), 'RelatedObjects', INDETERMINATE) if not ('ifc2x3.ifcspace' in typeof(temp) or 'ifc2x3.ifcasset' in typeof(temp) or 'ifc2x3.ifcfurnishingelement' in typeof(temp))]), 0) is not False
 
 class IfcLShapeProfileDef_WR21:
     SCOPE = 'entity'
@@ -5437,7 +5501,7 @@ class IfcLine_WR1:
     def __call__(self):
         pnt = express_getattr(self, 'Pnt', INDETERMINATE)
         dir = express_getattr(self, 'Dir', INDETERMINATE)
-        assert (express_getattr(dir, 'Dim', INDETERMINATE) == express_getattr(pnt, 'Dim', INDETERMINATE)) is not False
+        assert value_eq(express_getattr(dir, 'Dim', INDETERMINATE), express_getattr(pnt, 'Dim', INDETERMINATE)) is not False
 
 class IfcLocalPlacement_WR21:
     SCOPE = 'entity'
@@ -5467,7 +5531,7 @@ class IfcMaterialDefinitionRepresentation_WR11:
     @staticmethod
     def __call__(self):
         representations = express_getattr(self, 'Representations', INDETERMINATE)
-        assert (sizeof([temp for temp in representations if not 'ifc2x3.ifcstyledrepresentation' in typeof(temp)]) == 0) is not False
+        assert value_eq(sizeof([temp for temp in representations if not 'ifc2x3.ifcstyledrepresentation' in typeof(temp)]), 0) is not False
 
 def calc_IfcMaterialLayerSet_TotalThickness(self):
     return IfcMlsTotalThickness(self)
@@ -5587,7 +5651,7 @@ class IfcObjective_WR21:
     @staticmethod
     def __call__(self):
         objectivequalifier = express_getattr(self, 'ObjectiveQualifier', INDETERMINATE)
-        assert (objectivequalifier != express_getattr(IfcObjectiveEnum, 'USERDEFINED', INDETERMINATE) or (objectivequalifier == express_getattr(IfcObjectiveEnum, 'USERDEFINED', INDETERMINATE) and exists(express_getattr(self, 'UserDefinedQualifier', INDETERMINATE)))) is not False
+        assert (express_not(value_eq(objectivequalifier, express_getattr(IfcObjectiveEnum, 'USERDEFINED', INDETERMINATE))) or (value_eq(objectivequalifier, express_getattr(IfcObjectiveEnum, 'USERDEFINED', INDETERMINATE)) and exists(express_getattr(self, 'UserDefinedQualifier', INDETERMINATE)))) is not False
 
 class IfcOccupant_WR31:
     SCOPE = 'entity'
@@ -5597,7 +5661,7 @@ class IfcOccupant_WR31:
     @staticmethod
     def __call__(self):
         predefinedtype = express_getattr(self, 'PredefinedType', INDETERMINATE)
-        assert (not predefinedtype == express_getattr(IfcOccupantTypeEnum, 'USERDEFINED', INDETERMINATE) or exists(express_getattr(self, 'ObjectType', INDETERMINATE))) is not False
+        assert (not value_eq(predefinedtype, express_getattr(IfcOccupantTypeEnum, 'USERDEFINED', INDETERMINATE)) or exists(express_getattr(self, 'ObjectType', INDETERMINATE))) is not False
 
 class IfcOffsetCurve2D_WR1:
     SCOPE = 'entity'
@@ -5607,7 +5671,7 @@ class IfcOffsetCurve2D_WR1:
     @staticmethod
     def __call__(self):
         basiscurve = express_getattr(self, 'BasisCurve', INDETERMINATE)
-        assert (express_getattr(basiscurve, 'Dim', INDETERMINATE) == 2) is not False
+        assert value_eq(express_getattr(basiscurve, 'Dim', INDETERMINATE), 2) is not False
 
 class IfcOffsetCurve3D_WR1:
     SCOPE = 'entity'
@@ -5617,7 +5681,7 @@ class IfcOffsetCurve3D_WR1:
     @staticmethod
     def __call__(self):
         basiscurve = express_getattr(self, 'BasisCurve', INDETERMINATE)
-        assert (express_getattr(basiscurve, 'Dim', INDETERMINATE) == 3) is not False
+        assert value_eq(express_getattr(basiscurve, 'Dim', INDETERMINATE), 3) is not False
 
 class IfcOrientedEdge_WR1:
     SCOPE = 'entity'
@@ -5667,7 +5731,7 @@ class IfcPhysicalComplexQuantity_WR21:
     @staticmethod
     def __call__(self):
         hasquantities = express_getattr(self, 'HasQuantities', INDETERMINATE)
-        assert (sizeof([temp for temp in hasquantities if self == temp]) == 0) is not False
+        assert value_eq(sizeof([temp for temp in hasquantities if identity_eq(self, temp)]), 0) is not False
 
 class IfcPile_WR1:
     SCOPE = 'entity'
@@ -5677,7 +5741,7 @@ class IfcPile_WR1:
     @staticmethod
     def __call__(self):
         predefinedtype = express_getattr(self, 'PredefinedType', INDETERMINATE)
-        assert (predefinedtype != express_getattr(IfcPileTypeEnum, 'USERDEFINED', INDETERMINATE) or (predefinedtype == express_getattr(IfcPileTypeEnum, 'USERDEFINED', INDETERMINATE) and exists(express_getattr(self, 'ObjectType', INDETERMINATE)))) is not False
+        assert (express_not(value_eq(predefinedtype, express_getattr(IfcPileTypeEnum, 'USERDEFINED', INDETERMINATE))) or (value_eq(predefinedtype, express_getattr(IfcPileTypeEnum, 'USERDEFINED', INDETERMINATE)) and exists(express_getattr(self, 'ObjectType', INDETERMINATE)))) is not False
 
 class IfcPipeFittingType_WR1:
     SCOPE = 'entity'
@@ -5687,7 +5751,7 @@ class IfcPipeFittingType_WR1:
     @staticmethod
     def __call__(self):
         predefinedtype = express_getattr(self, 'PredefinedType', INDETERMINATE)
-        assert (predefinedtype != express_getattr(IfcPipeFittingTypeEnum, 'USERDEFINED', INDETERMINATE) or (predefinedtype == express_getattr(IfcPipeFittingTypeEnum, 'USERDEFINED', INDETERMINATE) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
+        assert (express_not(value_eq(predefinedtype, express_getattr(IfcPipeFittingTypeEnum, 'USERDEFINED', INDETERMINATE))) or (value_eq(predefinedtype, express_getattr(IfcPipeFittingTypeEnum, 'USERDEFINED', INDETERMINATE)) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
 
 class IfcPipeSegmentType_WR1:
     SCOPE = 'entity'
@@ -5697,7 +5761,7 @@ class IfcPipeSegmentType_WR1:
     @staticmethod
     def __call__(self):
         predefinedtype = express_getattr(self, 'PredefinedType', INDETERMINATE)
-        assert (predefinedtype != express_getattr(IfcPipeSegmentTypeEnum, 'USERDEFINED', INDETERMINATE) or (predefinedtype == express_getattr(IfcPipeSegmentTypeEnum, 'USERDEFINED', INDETERMINATE) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
+        assert (express_not(value_eq(predefinedtype, express_getattr(IfcPipeSegmentTypeEnum, 'USERDEFINED', INDETERMINATE))) or (value_eq(predefinedtype, express_getattr(IfcPipeSegmentTypeEnum, 'USERDEFINED', INDETERMINATE)) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
 
 class IfcPixelTexture_WR21:
     SCOPE = 'entity'
@@ -5739,7 +5803,7 @@ class IfcPixelTexture_WR24:
         width = express_getattr(self, 'Width', INDETERMINATE)
         height = express_getattr(self, 'Height', INDETERMINATE)
         pixel = express_getattr(self, 'Pixel', INDETERMINATE)
-        assert (sizeof(pixel) == width * height) is not False
+        assert value_eq(sizeof(pixel), width * height) is not False
 
 def calc_IfcPlacement_Dim(self):
     location = express_getattr(self, 'Location', INDETERMINATE)
@@ -5761,7 +5825,7 @@ class IfcPolyLoop_WR21:
     @staticmethod
     def __call__(self):
         polygon = express_getattr(self, 'Polygon', INDETERMINATE)
-        assert (sizeof([temp for temp in polygon if express_getattr(temp, 'Dim', INDETERMINATE) != express_getattr(express_getitem(polygon, 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'Dim', INDETERMINATE)]) == 0) is not False
+        assert value_eq(sizeof([temp for temp in polygon if express_not(value_eq(express_getattr(temp, 'Dim', INDETERMINATE), express_getattr(express_getitem(polygon, 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'Dim', INDETERMINATE)))]), 0) is not False
 
 class IfcPolygonalBoundedHalfSpace_WR41:
     SCOPE = 'entity'
@@ -5771,7 +5835,7 @@ class IfcPolygonalBoundedHalfSpace_WR41:
     @staticmethod
     def __call__(self):
         polygonalboundary = express_getattr(self, 'PolygonalBoundary', INDETERMINATE)
-        assert (express_getattr(polygonalboundary, 'Dim', INDETERMINATE) == 2) is not False
+        assert value_eq(express_getattr(polygonalboundary, 'Dim', INDETERMINATE), 2) is not False
 
 class IfcPolygonalBoundedHalfSpace_WR42:
     SCOPE = 'entity'
@@ -5781,7 +5845,7 @@ class IfcPolygonalBoundedHalfSpace_WR42:
     @staticmethod
     def __call__(self):
         polygonalboundary = express_getattr(self, 'PolygonalBoundary', INDETERMINATE)
-        assert (sizeof(typeof(polygonalboundary) * ['ifc2x3.ifcpolyline', 'ifc2x3.ifccompositecurve']) == 1) is not False
+        assert value_eq(sizeof(typeof(polygonalboundary) * ['ifc2x3.ifcpolyline', 'ifc2x3.ifccompositecurve']), 1) is not False
 
 class IfcPolyline_WR41:
     SCOPE = 'entity'
@@ -5791,7 +5855,7 @@ class IfcPolyline_WR41:
     @staticmethod
     def __call__(self):
         points = express_getattr(self, 'Points', INDETERMINATE)
-        assert (sizeof([temp for temp in points if express_getattr(temp, 'Dim', INDETERMINATE) != express_getattr(express_getitem(points, 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'Dim', INDETERMINATE)]) == 0) is not False
+        assert value_eq(sizeof([temp for temp in points if express_not(value_eq(express_getattr(temp, 'Dim', INDETERMINATE), express_getattr(express_getitem(points, 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'Dim', INDETERMINATE)))]), 0) is not False
 
 class IfcPostalAddress_WR1:
     SCOPE = 'entity'
@@ -5843,7 +5907,7 @@ class IfcProcedure_WR1:
 
     @staticmethod
     def __call__(self):
-        assert (sizeof([temp for temp in express_getattr(self, 'Decomposes', INDETERMINATE) if not 'ifc2x3.ifcrelnests' in typeof(temp)]) == 0) is not False
+        assert value_eq(sizeof([temp for temp in express_getattr(self, 'Decomposes', INDETERMINATE) if not 'ifc2x3.ifcrelnests' in typeof(temp)]), 0) is not False
 
 class IfcProcedure_WR2:
     SCOPE = 'entity'
@@ -5852,7 +5916,7 @@ class IfcProcedure_WR2:
 
     @staticmethod
     def __call__(self):
-        assert (sizeof([temp for temp in express_getattr(self, 'IsDecomposedBy', INDETERMINATE) if not 'ifc2x3.ifcrelnests' in typeof(temp)]) == 0) is not False
+        assert value_eq(sizeof([temp for temp in express_getattr(self, 'IsDecomposedBy', INDETERMINATE) if not 'ifc2x3.ifcrelnests' in typeof(temp)]), 0) is not False
 
 class IfcProcedure_WR3:
     SCOPE = 'entity'
@@ -5871,7 +5935,7 @@ class IfcProcedure_WR4:
     @staticmethod
     def __call__(self):
         proceduretype = express_getattr(self, 'ProcedureType', INDETERMINATE)
-        assert (proceduretype != express_getattr(IfcProcedureTypeEnum, 'USERDEFINED', INDETERMINATE) or (proceduretype == express_getattr(IfcProcedureTypeEnum, 'USERDEFINED', INDETERMINATE) and exists(express_getattr(self, 'UserDefinedProcedureType', INDETERMINATE)))) is not False
+        assert (express_not(value_eq(proceduretype, express_getattr(IfcProcedureTypeEnum, 'USERDEFINED', INDETERMINATE))) or (value_eq(proceduretype, express_getattr(IfcProcedureTypeEnum, 'USERDEFINED', INDETERMINATE)) and exists(express_getattr(self, 'UserDefinedProcedureType', INDETERMINATE)))) is not False
 
 class IfcProduct_WR1:
     SCOPE = 'entity'
@@ -5892,7 +5956,7 @@ class IfcProductDefinitionShape_WR11:
     @staticmethod
     def __call__(self):
         representations = express_getattr(self, 'Representations', INDETERMINATE)
-        assert (sizeof([temp for temp in representations if not 'ifc2x3.ifcshapemodel' in typeof(temp)]) == 0) is not False
+        assert value_eq(sizeof([temp for temp in representations if not 'ifc2x3.ifcshapemodel' in typeof(temp)]), 0) is not False
 
 class IfcProject_WR31:
     SCOPE = 'entity'
@@ -5911,7 +5975,7 @@ class IfcProject_WR32:
     @staticmethod
     def __call__(self):
         representationcontexts = express_getattr(self, 'RepresentationContexts', INDETERMINATE)
-        assert (sizeof([temp for temp in representationcontexts if 'ifc2x3.ifcgeometricrepresentationsubcontext' in typeof(temp)]) == 0) is not False
+        assert value_eq(sizeof([temp for temp in representationcontexts if 'ifc2x3.ifcgeometricrepresentationsubcontext' in typeof(temp)]), 0) is not False
 
 class IfcProject_WR33:
     SCOPE = 'entity'
@@ -5920,7 +5984,7 @@ class IfcProject_WR33:
 
     @staticmethod
     def __call__(self):
-        assert (sizeof(express_getattr(self, 'Decomposes', INDETERMINATE)) == 0) is not False
+        assert value_eq(sizeof(express_getattr(self, 'Decomposes', INDETERMINATE)), 0) is not False
 
 class IfcPropertyBoundedValue_WR21:
     SCOPE = 'entity'
@@ -5931,7 +5995,7 @@ class IfcPropertyBoundedValue_WR21:
     def __call__(self):
         upperboundvalue = express_getattr(self, 'UpperBoundValue', INDETERMINATE)
         lowerboundvalue = express_getattr(self, 'LowerBoundValue', INDETERMINATE)
-        assert (not exists(upperboundvalue) or not exists(lowerboundvalue) or typeof(upperboundvalue) == typeof(lowerboundvalue)) is not False
+        assert (not exists(upperboundvalue) or not exists(lowerboundvalue) or value_eq(typeof(upperboundvalue), typeof(lowerboundvalue))) is not False
 
 class IfcPropertyBoundedValue_WR22:
     SCOPE = 'entity'
@@ -5953,7 +6017,7 @@ class IfcPropertyDependencyRelationship_WR1:
     def __call__(self):
         dependingproperty = express_getattr(self, 'DependingProperty', INDETERMINATE)
         dependantproperty = express_getattr(self, 'DependantProperty', INDETERMINATE)
-        assert (dependingproperty != dependantproperty) is not False
+        assert express_not(identity_eq(dependingproperty, dependantproperty)) is not False
 
 class IfcPropertyEnumeratedValue_WR1:
     SCOPE = 'entity'
@@ -5964,7 +6028,7 @@ class IfcPropertyEnumeratedValue_WR1:
     def __call__(self):
         enumerationvalues = express_getattr(self, 'EnumerationValues', INDETERMINATE)
         enumerationreference = express_getattr(self, 'EnumerationReference', INDETERMINATE)
-        assert (not exists(enumerationreference) or sizeof([temp for temp in enumerationvalues if temp in express_getattr(enumerationreference, 'EnumerationValues', INDETERMINATE)]) == sizeof(enumerationvalues)) is not False
+        assert (not exists(enumerationreference) or value_eq(sizeof([temp for temp in enumerationvalues if temp in express_getattr(enumerationreference, 'EnumerationValues', INDETERMINATE)]), sizeof(enumerationvalues))) is not False
 
 class IfcPropertyEnumeration_WR01:
     SCOPE = 'entity'
@@ -5973,7 +6037,7 @@ class IfcPropertyEnumeration_WR01:
 
     @staticmethod
     def __call__(self):
-        assert (sizeof([temp for temp in express_getattr(self, 'EnumerationValues', INDETERMINATE) if not typeof(express_getitem(express_getattr(self, 'EnumerationValues', INDETERMINATE), 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE)) == typeof(temp)]) == 0) is not False
+        assert value_eq(sizeof([temp for temp in express_getattr(self, 'EnumerationValues', INDETERMINATE) if not value_eq(typeof(express_getitem(express_getattr(self, 'EnumerationValues', INDETERMINATE), 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE)), typeof(temp))]), 0) is not False
 
 class IfcPropertyListValue_WR31:
     SCOPE = 'entity'
@@ -5982,7 +6046,7 @@ class IfcPropertyListValue_WR31:
 
     @staticmethod
     def __call__(self):
-        assert (sizeof([temp for temp in express_getattr(self, 'ListValues', INDETERMINATE) if not typeof(express_getitem(express_getattr(self, 'ListValues', INDETERMINATE), 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE)) == typeof(temp)]) == 0) is not False
+        assert value_eq(sizeof([temp for temp in express_getattr(self, 'ListValues', INDETERMINATE) if not value_eq(typeof(express_getitem(express_getattr(self, 'ListValues', INDETERMINATE), 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE)), typeof(temp))]), 0) is not False
 
 class IfcPropertySet_WR31:
     SCOPE = 'entity'
@@ -6012,7 +6076,7 @@ class IfcPropertyTableValue_WR1:
     def __call__(self):
         definingvalues = express_getattr(self, 'DefiningValues', INDETERMINATE)
         definedvalues = express_getattr(self, 'DefinedValues', INDETERMINATE)
-        assert (sizeof(definingvalues) == sizeof(definedvalues)) is not False
+        assert value_eq(sizeof(definingvalues), sizeof(definedvalues)) is not False
 
 class IfcPropertyTableValue_WR2:
     SCOPE = 'entity'
@@ -6021,7 +6085,7 @@ class IfcPropertyTableValue_WR2:
 
     @staticmethod
     def __call__(self):
-        assert (sizeof([temp for temp in express_getattr(self, 'DefiningValues', INDETERMINATE) if typeof(temp) != typeof(express_getitem(express_getattr(self, 'DefiningValues', INDETERMINATE), 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE))]) == 0) is not False
+        assert value_eq(sizeof([temp for temp in express_getattr(self, 'DefiningValues', INDETERMINATE) if express_not(value_eq(typeof(temp), typeof(express_getitem(express_getattr(self, 'DefiningValues', INDETERMINATE), 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE))))]), 0) is not False
 
 class IfcPropertyTableValue_WR3:
     SCOPE = 'entity'
@@ -6030,7 +6094,7 @@ class IfcPropertyTableValue_WR3:
 
     @staticmethod
     def __call__(self):
-        assert (sizeof([temp for temp in express_getattr(self, 'DefinedValues', INDETERMINATE) if typeof(temp) != typeof(express_getitem(express_getattr(self, 'DefinedValues', INDETERMINATE), 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE))]) == 0) is not False
+        assert value_eq(sizeof([temp for temp in express_getattr(self, 'DefinedValues', INDETERMINATE) if express_not(value_eq(typeof(temp), typeof(express_getitem(express_getattr(self, 'DefinedValues', INDETERMINATE), 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE))))]), 0) is not False
 
 class IfcProxy_WR1:
     SCOPE = 'entity'
@@ -6049,7 +6113,7 @@ class IfcPumpType_WR1:
     @staticmethod
     def __call__(self):
         predefinedtype = express_getattr(self, 'PredefinedType', INDETERMINATE)
-        assert (predefinedtype != express_getattr(IfcPumpTypeEnum, 'USERDEFINED', INDETERMINATE) or (predefinedtype == express_getattr(IfcPumpTypeEnum, 'USERDEFINED', INDETERMINATE) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
+        assert (express_not(value_eq(predefinedtype, express_getattr(IfcPumpTypeEnum, 'USERDEFINED', INDETERMINATE))) or (value_eq(predefinedtype, express_getattr(IfcPumpTypeEnum, 'USERDEFINED', INDETERMINATE)) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
 
 class IfcQuantityArea_WR21:
     SCOPE = 'entity'
@@ -6058,7 +6122,7 @@ class IfcQuantityArea_WR21:
 
     @staticmethod
     def __call__(self):
-        assert (not exists(express_getattr(self, 'Unit', INDETERMINATE)) or express_getattr(express_getattr(self, 'Unit', INDETERMINATE), 'UnitType', INDETERMINATE) == express_getattr(IfcUnitEnum, 'AREAUNIT', INDETERMINATE)) is not False
+        assert (not exists(express_getattr(self, 'Unit', INDETERMINATE)) or value_eq(express_getattr(express_getattr(self, 'Unit', INDETERMINATE), 'UnitType', INDETERMINATE), express_getattr(IfcUnitEnum, 'AREAUNIT', INDETERMINATE))) is not False
 
 class IfcQuantityArea_WR22:
     SCOPE = 'entity'
@@ -6087,7 +6151,7 @@ class IfcQuantityLength_WR21:
 
     @staticmethod
     def __call__(self):
-        assert (not exists(express_getattr(self, 'Unit', INDETERMINATE)) or express_getattr(express_getattr(self, 'Unit', INDETERMINATE), 'UnitType', INDETERMINATE) == express_getattr(IfcUnitEnum, 'LENGTHUNIT', INDETERMINATE)) is not False
+        assert (not exists(express_getattr(self, 'Unit', INDETERMINATE)) or value_eq(express_getattr(express_getattr(self, 'Unit', INDETERMINATE), 'UnitType', INDETERMINATE), express_getattr(IfcUnitEnum, 'LENGTHUNIT', INDETERMINATE))) is not False
 
 class IfcQuantityLength_WR22:
     SCOPE = 'entity'
@@ -6106,7 +6170,7 @@ class IfcQuantityTime_WR21:
 
     @staticmethod
     def __call__(self):
-        assert (not exists(express_getattr(self, 'Unit', INDETERMINATE)) or express_getattr(express_getattr(self, 'Unit', INDETERMINATE), 'UnitType', INDETERMINATE) == express_getattr(IfcUnitEnum, 'TIMEUNIT', INDETERMINATE)) is not False
+        assert (not exists(express_getattr(self, 'Unit', INDETERMINATE)) or value_eq(express_getattr(express_getattr(self, 'Unit', INDETERMINATE), 'UnitType', INDETERMINATE), express_getattr(IfcUnitEnum, 'TIMEUNIT', INDETERMINATE))) is not False
 
 class IfcQuantityTime_WR22:
     SCOPE = 'entity'
@@ -6125,7 +6189,7 @@ class IfcQuantityVolume_WR21:
 
     @staticmethod
     def __call__(self):
-        assert (not exists(express_getattr(self, 'Unit', INDETERMINATE)) or express_getattr(express_getattr(self, 'Unit', INDETERMINATE), 'UnitType', INDETERMINATE) == express_getattr(IfcUnitEnum, 'VOLUMEUNIT', INDETERMINATE)) is not False
+        assert (not exists(express_getattr(self, 'Unit', INDETERMINATE)) or value_eq(express_getattr(express_getattr(self, 'Unit', INDETERMINATE), 'UnitType', INDETERMINATE), express_getattr(IfcUnitEnum, 'VOLUMEUNIT', INDETERMINATE))) is not False
 
 class IfcQuantityVolume_WR22:
     SCOPE = 'entity'
@@ -6144,7 +6208,7 @@ class IfcQuantityWeight_WR21:
 
     @staticmethod
     def __call__(self):
-        assert (not exists(express_getattr(self, 'Unit', INDETERMINATE)) or express_getattr(express_getattr(self, 'Unit', INDETERMINATE), 'UnitType', INDETERMINATE) == express_getattr(IfcUnitEnum, 'MASSUNIT', INDETERMINATE)) is not False
+        assert (not exists(express_getattr(self, 'Unit', INDETERMINATE)) or value_eq(express_getattr(express_getattr(self, 'Unit', INDETERMINATE), 'UnitType', INDETERMINATE), express_getattr(IfcUnitEnum, 'MASSUNIT', INDETERMINATE))) is not False
 
 class IfcQuantityWeight_WR22:
     SCOPE = 'entity'
@@ -6164,7 +6228,7 @@ class IfcRailing_WR61:
     @staticmethod
     def __call__(self):
         predefinedtype = express_getattr(self, 'PredefinedType', INDETERMINATE)
-        assert (not exists(predefinedtype) or predefinedtype != express_getattr(IfcRailingTypeEnum, 'USERDEFINED', INDETERMINATE) or (predefinedtype == express_getattr(IfcRailingTypeEnum, 'USERDEFINED', INDETERMINATE) and exists(express_getattr(self, 'ObjectType', INDETERMINATE)))) is not False
+        assert (not exists(predefinedtype) or express_not(value_eq(predefinedtype, express_getattr(IfcRailingTypeEnum, 'USERDEFINED', INDETERMINATE))) or (value_eq(predefinedtype, express_getattr(IfcRailingTypeEnum, 'USERDEFINED', INDETERMINATE)) and exists(express_getattr(self, 'ObjectType', INDETERMINATE)))) is not False
 
 class IfcRamp_WR1:
     SCOPE = 'entity'
@@ -6173,7 +6237,7 @@ class IfcRamp_WR1:
 
     @staticmethod
     def __call__(self):
-        assert (hiindex(express_getattr(self, 'IsDecomposedBy', INDETERMINATE)) == 0 or (hiindex(express_getattr(self, 'IsDecomposedBy', INDETERMINATE)) == 1 and (not exists(express_getattr(self, 'Representation', INDETERMINATE))))) is not False
+        assert (value_eq(hiindex(express_getattr(self, 'IsDecomposedBy', INDETERMINATE)), 0) or (value_eq(hiindex(express_getattr(self, 'IsDecomposedBy', INDETERMINATE)), 1) and (not exists(express_getattr(self, 'Representation', INDETERMINATE))))) is not False
 
 class IfcRationalBezierCurve_WR1:
     SCOPE = 'entity'
@@ -6183,7 +6247,7 @@ class IfcRationalBezierCurve_WR1:
     @staticmethod
     def __call__(self):
         weightsdata = express_getattr(self, 'WeightsData', INDETERMINATE)
-        assert (sizeof(weightsdata) == sizeof(express_getattr(self, 'ControlPointsList', INDETERMINATE))) is not False
+        assert value_eq(sizeof(weightsdata), sizeof(express_getattr(self, 'ControlPointsList', INDETERMINATE))) is not False
 
 class IfcRationalBezierCurve_WR2:
     SCOPE = 'entity'
@@ -6238,7 +6302,7 @@ class IfcRectangularTrimmedSurface_WR1:
     def __call__(self):
         u1 = express_getattr(self, 'U1', INDETERMINATE)
         u2 = express_getattr(self, 'U2', INDETERMINATE)
-        assert (u1 != u2) is not False
+        assert express_not(value_eq(u1, u2)) is not False
 
 class IfcRectangularTrimmedSurface_WR2:
     SCOPE = 'entity'
@@ -6249,7 +6313,7 @@ class IfcRectangularTrimmedSurface_WR2:
     def __call__(self):
         v1 = express_getattr(self, 'V1', INDETERMINATE)
         v2 = express_getattr(self, 'V2', INDETERMINATE)
-        assert (v1 != v2) is not False
+        assert express_not(value_eq(v1, v2)) is not False
 
 class IfcRectangularTrimmedSurface_WR3:
     SCOPE = 'entity'
@@ -6262,7 +6326,7 @@ class IfcRectangularTrimmedSurface_WR3:
         u1 = express_getattr(self, 'U1', INDETERMINATE)
         u2 = express_getattr(self, 'U2', INDETERMINATE)
         usense = express_getattr(self, 'Usense', INDETERMINATE)
-        assert ('ifc2x3.ifcelementarysurface' in typeof(basissurface) and (not 'ifc2x3.ifcplane' in typeof(basissurface)) or 'ifc2x3.ifcsurfaceofrevolution' in typeof(basissurface) or usense == (u2 > u1)) is not False
+        assert ('ifc2x3.ifcelementarysurface' in typeof(basissurface) and (not 'ifc2x3.ifcplane' in typeof(basissurface)) or 'ifc2x3.ifcsurfaceofrevolution' in typeof(basissurface) or value_eq(usense, u2 > u1)) is not False
 
 class IfcRectangularTrimmedSurface_WR4:
     SCOPE = 'entity'
@@ -6274,7 +6338,7 @@ class IfcRectangularTrimmedSurface_WR4:
         v1 = express_getattr(self, 'V1', INDETERMINATE)
         v2 = express_getattr(self, 'V2', INDETERMINATE)
         vsense = express_getattr(self, 'Vsense', INDETERMINATE)
-        assert (vsense == (v2 > v1)) is not False
+        assert value_eq(vsense, v2 > v1) is not False
 
 def calc_IfcRectangularTrimmedSurface_Dim(self):
     basissurface = express_getattr(self, 'BasisSurface', INDETERMINATE)
@@ -6288,7 +6352,7 @@ class IfcReinforcingBar_WR1:
     @staticmethod
     def __call__(self):
         barrole = express_getattr(self, 'BarRole', INDETERMINATE)
-        assert (barrole != express_getattr(IfcReinforcingBarRoleEnum, 'USERDEFINED', INDETERMINATE) or (barrole == express_getattr(IfcReinforcingBarRoleEnum, 'USERDEFINED', INDETERMINATE) and exists(express_getattr(self, 'ObjectType', INDETERMINATE)))) is not False
+        assert (express_not(value_eq(barrole, express_getattr(IfcReinforcingBarRoleEnum, 'USERDEFINED', INDETERMINATE))) or (value_eq(barrole, express_getattr(IfcReinforcingBarRoleEnum, 'USERDEFINED', INDETERMINATE)) and exists(express_getattr(self, 'ObjectType', INDETERMINATE)))) is not False
 
 class IfcRelAssigns_WR1:
     SCOPE = 'entity'
@@ -6308,7 +6372,7 @@ class IfcRelAssignsTasks_WR1:
 
     @staticmethod
     def __call__(self):
-        assert (hiindex(express_getattr(self, 'RelatedObjects', INDETERMINATE)) == 1) is not False
+        assert value_eq(hiindex(express_getattr(self, 'RelatedObjects', INDETERMINATE)), 1) is not False
 
 class IfcRelAssignsTasks_WR2:
     SCOPE = 'entity'
@@ -6336,7 +6400,7 @@ class IfcRelAssignsToActor_WR1:
     @staticmethod
     def __call__(self):
         relatingactor = express_getattr(self, 'RelatingActor', INDETERMINATE)
-        assert (sizeof([temp for temp in express_getattr(self, 'RelatedObjects', INDETERMINATE) if relatingactor == temp]) == 0) is not False
+        assert value_eq(sizeof([temp for temp in express_getattr(self, 'RelatedObjects', INDETERMINATE) if identity_eq(relatingactor, temp)]), 0) is not False
 
 class IfcRelAssignsToControl_WR1:
     SCOPE = 'entity'
@@ -6346,7 +6410,7 @@ class IfcRelAssignsToControl_WR1:
     @staticmethod
     def __call__(self):
         relatingcontrol = express_getattr(self, 'RelatingControl', INDETERMINATE)
-        assert (sizeof([temp for temp in express_getattr(self, 'RelatedObjects', INDETERMINATE) if relatingcontrol == temp]) == 0) is not False
+        assert value_eq(sizeof([temp for temp in express_getattr(self, 'RelatedObjects', INDETERMINATE) if identity_eq(relatingcontrol, temp)]), 0) is not False
 
 class IfcRelAssignsToGroup_WR1:
     SCOPE = 'entity'
@@ -6356,7 +6420,7 @@ class IfcRelAssignsToGroup_WR1:
     @staticmethod
     def __call__(self):
         relatinggroup = express_getattr(self, 'RelatingGroup', INDETERMINATE)
-        assert (sizeof([temp for temp in express_getattr(self, 'RelatedObjects', INDETERMINATE) if relatinggroup == temp]) == 0) is not False
+        assert value_eq(sizeof([temp for temp in express_getattr(self, 'RelatedObjects', INDETERMINATE) if identity_eq(relatinggroup, temp)]), 0) is not False
 
 class IfcRelAssignsToProcess_WR1:
     SCOPE = 'entity'
@@ -6366,7 +6430,7 @@ class IfcRelAssignsToProcess_WR1:
     @staticmethod
     def __call__(self):
         relatingprocess = express_getattr(self, 'RelatingProcess', INDETERMINATE)
-        assert (sizeof([temp for temp in express_getattr(self, 'RelatedObjects', INDETERMINATE) if relatingprocess == temp]) == 0) is not False
+        assert value_eq(sizeof([temp for temp in express_getattr(self, 'RelatedObjects', INDETERMINATE) if identity_eq(relatingprocess, temp)]), 0) is not False
 
 class IfcRelAssignsToProduct_WR1:
     SCOPE = 'entity'
@@ -6376,7 +6440,7 @@ class IfcRelAssignsToProduct_WR1:
     @staticmethod
     def __call__(self):
         relatingproduct = express_getattr(self, 'RelatingProduct', INDETERMINATE)
-        assert (sizeof([temp for temp in express_getattr(self, 'RelatedObjects', INDETERMINATE) if relatingproduct == temp]) == 0) is not False
+        assert value_eq(sizeof([temp for temp in express_getattr(self, 'RelatedObjects', INDETERMINATE) if identity_eq(relatingproduct, temp)]), 0) is not False
 
 class IfcRelAssignsToResource_WR1:
     SCOPE = 'entity'
@@ -6386,7 +6450,7 @@ class IfcRelAssignsToResource_WR1:
     @staticmethod
     def __call__(self):
         relatingresource = express_getattr(self, 'RelatingResource', INDETERMINATE)
-        assert (sizeof([temp for temp in express_getattr(self, 'RelatedObjects', INDETERMINATE) if relatingresource == temp]) == 0) is not False
+        assert value_eq(sizeof([temp for temp in express_getattr(self, 'RelatedObjects', INDETERMINATE) if identity_eq(relatingresource, temp)]), 0) is not False
 
 class IfcRelAssociates_WR21:
     SCOPE = 'entity'
@@ -6396,7 +6460,7 @@ class IfcRelAssociates_WR21:
     @staticmethod
     def __call__(self):
         relatedobjects = express_getattr(self, 'RelatedObjects', INDETERMINATE)
-        assert (sizeof([temp for temp in relatedobjects if not ('ifc2x3.ifcobjectdefinition' in typeof(temp) or 'ifc2x3.ifcpropertydefinition' in typeof(temp))]) == 0) is not False
+        assert value_eq(sizeof([temp for temp in relatedobjects if not ('ifc2x3.ifcobjectdefinition' in typeof(temp) or 'ifc2x3.ifcpropertydefinition' in typeof(temp))]), 0) is not False
 
 class IfcRelAssociatesMaterial_WR21:
     SCOPE = 'entity'
@@ -6405,7 +6469,7 @@ class IfcRelAssociatesMaterial_WR21:
 
     @staticmethod
     def __call__(self):
-        assert (sizeof([temp for temp in express_getattr(self, 'RelatedObjects', INDETERMINATE) if 'ifc2x3.ifcfeatureelementsubtraction' in typeof(temp) or 'ifc2x3.ifcvirtualelement' in typeof(temp)]) == 0) is not False
+        assert value_eq(sizeof([temp for temp in express_getattr(self, 'RelatedObjects', INDETERMINATE) if 'ifc2x3.ifcfeatureelementsubtraction' in typeof(temp) or 'ifc2x3.ifcvirtualelement' in typeof(temp)]), 0) is not False
 
 class IfcRelAssociatesMaterial_WR22:
     SCOPE = 'entity'
@@ -6414,7 +6478,7 @@ class IfcRelAssociatesMaterial_WR22:
 
     @staticmethod
     def __call__(self):
-        assert (sizeof([temp for temp in express_getattr(self, 'RelatedObjects', INDETERMINATE) if not 'ifc2x3.ifcproduct' in typeof(temp) and (not 'ifc2x3.ifctypeproduct' in typeof(temp))]) == 0) is not False
+        assert value_eq(sizeof([temp for temp in express_getattr(self, 'RelatedObjects', INDETERMINATE) if not 'ifc2x3.ifcproduct' in typeof(temp) and (not 'ifc2x3.ifctypeproduct' in typeof(temp))]), 0) is not False
 
 class IfcRelConnectsElements_WR31:
     SCOPE = 'entity'
@@ -6425,7 +6489,7 @@ class IfcRelConnectsElements_WR31:
     def __call__(self):
         relatingelement = express_getattr(self, 'RelatingElement', INDETERMINATE)
         relatedelement = express_getattr(self, 'RelatedElement', INDETERMINATE)
-        assert (relatingelement != relatedelement) is not False
+        assert express_not(identity_eq(relatingelement, relatedelement)) is not False
 
 class IfcRelContainedInSpatialStructure_WR31:
     SCOPE = 'entity'
@@ -6435,7 +6499,7 @@ class IfcRelContainedInSpatialStructure_WR31:
     @staticmethod
     def __call__(self):
         relatedelements = express_getattr(self, 'RelatedElements', INDETERMINATE)
-        assert (sizeof([temp for temp in relatedelements if 'ifc2x3.ifcspatialstructureelement' in typeof(temp)]) == 0) is not False
+        assert value_eq(sizeof([temp for temp in relatedelements if 'ifc2x3.ifcspatialstructureelement' in typeof(temp)]), 0) is not False
 
 class IfcRelDecomposes_WR31:
     SCOPE = 'entity'
@@ -6446,7 +6510,7 @@ class IfcRelDecomposes_WR31:
     def __call__(self):
         relatingobject = express_getattr(self, 'RelatingObject', INDETERMINATE)
         relatedobjects = express_getattr(self, 'RelatedObjects', INDETERMINATE)
-        assert (sizeof([temp for temp in relatedobjects if relatingobject == temp]) == 0) is not False
+        assert value_eq(sizeof([temp for temp in relatedobjects if identity_eq(relatingobject, temp)]), 0) is not False
 
 class IfcRelNests_WR1:
     SCOPE = 'entity'
@@ -6455,7 +6519,7 @@ class IfcRelNests_WR1:
 
     @staticmethod
     def __call__(self):
-        assert (sizeof([temp for temp in express_getattr(self, 'RelatedObjects', INDETERMINATE) if not typeof(express_getattr(self, 'RelatingObject', INDETERMINATE)) == typeof(temp)]) == 0) is not False
+        assert value_eq(sizeof([temp for temp in express_getattr(self, 'RelatedObjects', INDETERMINATE) if not value_eq(typeof(express_getattr(self, 'RelatingObject', INDETERMINATE)), typeof(temp))]), 0) is not False
 
 class IfcRelOverridesProperties_WR1:
     SCOPE = 'entity'
@@ -6464,7 +6528,7 @@ class IfcRelOverridesProperties_WR1:
 
     @staticmethod
     def __call__(self):
-        assert (sizeof(express_getattr(self, 'RelatedObjects', INDETERMINATE)) == 1) is not False
+        assert value_eq(sizeof(express_getattr(self, 'RelatedObjects', INDETERMINATE)), 1) is not False
 
 class IfcRelReferencedInSpatialStructure_WR31:
     SCOPE = 'entity'
@@ -6474,7 +6538,7 @@ class IfcRelReferencedInSpatialStructure_WR31:
     @staticmethod
     def __call__(self):
         relatedelements = express_getattr(self, 'RelatedElements', INDETERMINATE)
-        assert (sizeof([temp for temp in relatedelements if 'ifc2x3.ifcspatialstructureelement' in typeof(temp)]) == 0) is not False
+        assert value_eq(sizeof([temp for temp in relatedelements if 'ifc2x3.ifcspatialstructureelement' in typeof(temp)]), 0) is not False
 
 class IfcRelSchedulesCostItems_WR11:
     SCOPE = 'entity'
@@ -6483,7 +6547,7 @@ class IfcRelSchedulesCostItems_WR11:
 
     @staticmethod
     def __call__(self):
-        assert (sizeof([temp for temp in express_getattr(self, 'RelatedObjects', INDETERMINATE) if not 'ifc2x3.ifccostitem' in typeof(temp)]) == 0) is not False
+        assert value_eq(sizeof([temp for temp in express_getattr(self, 'RelatedObjects', INDETERMINATE) if not 'ifc2x3.ifccostitem' in typeof(temp)]), 0) is not False
 
 class IfcRelSchedulesCostItems_WR12:
     SCOPE = 'entity'
@@ -6503,7 +6567,7 @@ class IfcRelSequence_WR1:
     def __call__(self):
         relatingprocess = express_getattr(self, 'RelatingProcess', INDETERMINATE)
         relatedprocess = express_getattr(self, 'RelatedProcess', INDETERMINATE)
-        assert (relatingprocess != relatedprocess) is not False
+        assert express_not(identity_eq(relatingprocess, relatedprocess)) is not False
 
 class IfcRelSpaceBoundary_WR1:
     SCOPE = 'entity'
@@ -6514,7 +6578,7 @@ class IfcRelSpaceBoundary_WR1:
     def __call__(self):
         relatedbuildingelement = express_getattr(self, 'RelatedBuildingElement', INDETERMINATE)
         physicalorvirtualboundary = express_getattr(self, 'PhysicalOrVirtualBoundary', INDETERMINATE)
-        assert (physicalorvirtualboundary == express_getattr(IfcPhysicalOrVirtualEnum, 'Physical', INDETERMINATE) and (exists(relatedbuildingelement) and (not 'ifc2x3.ifcvirtualelement' in typeof(relatedbuildingelement))) or (physicalorvirtualboundary == express_getattr(IfcPhysicalOrVirtualEnum, 'Virtual', INDETERMINATE) and (not exists(relatedbuildingelement) or 'ifc2x3.ifcvirtualelement' in typeof(relatedbuildingelement))) or physicalorvirtualboundary == express_getattr(IfcPhysicalOrVirtualEnum, 'NotDefined', INDETERMINATE)) is not False
+        assert (value_eq(physicalorvirtualboundary, express_getattr(IfcPhysicalOrVirtualEnum, 'Physical', INDETERMINATE)) and (exists(relatedbuildingelement) and (not 'ifc2x3.ifcvirtualelement' in typeof(relatedbuildingelement))) or (value_eq(physicalorvirtualboundary, express_getattr(IfcPhysicalOrVirtualEnum, 'Virtual', INDETERMINATE)) and (not exists(relatedbuildingelement) or 'ifc2x3.ifcvirtualelement' in typeof(relatedbuildingelement))) or value_eq(physicalorvirtualboundary, express_getattr(IfcPhysicalOrVirtualEnum, 'NotDefined', INDETERMINATE))) is not False
 
 class IfcRevolvedAreaSolid_WR31:
     SCOPE = 'entity'
@@ -6524,7 +6588,7 @@ class IfcRevolvedAreaSolid_WR31:
     @staticmethod
     def __call__(self):
         axis = express_getattr(self, 'Axis', INDETERMINATE)
-        assert (express_getitem(express_getattr(express_getattr(axis, 'Location', INDETERMINATE), 'Coordinates', INDETERMINATE), 3 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE) == 0.0) is not False
+        assert value_eq(express_getitem(express_getattr(express_getattr(axis, 'Location', INDETERMINATE), 'Coordinates', INDETERMINATE), 3 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 0.0) is not False
 
 class IfcRevolvedAreaSolid_WR32:
     SCOPE = 'entity'
@@ -6534,7 +6598,7 @@ class IfcRevolvedAreaSolid_WR32:
     @staticmethod
     def __call__(self):
         axis = express_getattr(self, 'Axis', INDETERMINATE)
-        assert (express_getitem(express_getattr(express_getattr(axis, 'Z', INDETERMINATE), 'DirectionRatios', INDETERMINATE), 3 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE) == 0.0) is not False
+        assert value_eq(express_getitem(express_getattr(express_getattr(axis, 'Z', INDETERMINATE), 'DirectionRatios', INDETERMINATE), 3 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 0.0) is not False
 
 def calc_IfcRevolvedAreaSolid_AxisLine(self):
     axis = express_getattr(self, 'Axis', INDETERMINATE)
@@ -6547,7 +6611,7 @@ class IfcRoof_WR1:
 
     @staticmethod
     def __call__(self):
-        assert (hiindex(express_getattr(self, 'IsDecomposedBy', INDETERMINATE)) == 0 or (hiindex(express_getattr(self, 'IsDecomposedBy', INDETERMINATE)) == 1 and (not exists(express_getattr(self, 'Representation', INDETERMINATE))))) is not False
+        assert (value_eq(hiindex(express_getattr(self, 'IsDecomposedBy', INDETERMINATE)), 0) or (value_eq(hiindex(express_getattr(self, 'IsDecomposedBy', INDETERMINATE)), 1) and (not exists(express_getattr(self, 'Representation', INDETERMINATE))))) is not False
 
 class IfcRoundedRectangleProfileDef_WR31:
     SCOPE = 'entity'
@@ -6571,7 +6635,7 @@ class IfcSectionedSpine_WR1:
     def __call__(self):
         crosssections = express_getattr(self, 'CrossSections', INDETERMINATE)
         crosssectionpositions = express_getattr(self, 'CrossSectionPositions', INDETERMINATE)
-        assert (sizeof(crosssections) == sizeof(crosssectionpositions)) is not False
+        assert value_eq(sizeof(crosssections), sizeof(crosssectionpositions)) is not False
 
 class IfcSectionedSpine_WR2:
     SCOPE = 'entity'
@@ -6581,7 +6645,7 @@ class IfcSectionedSpine_WR2:
     @staticmethod
     def __call__(self):
         crosssections = express_getattr(self, 'CrossSections', INDETERMINATE)
-        assert (sizeof([temp for temp in crosssections if express_getattr(express_getitem(crosssections, 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'ProfileType', INDETERMINATE) != express_getattr(temp, 'ProfileType', INDETERMINATE)]) == 0) is not False
+        assert value_eq(sizeof([temp for temp in crosssections if express_not(value_eq(express_getattr(express_getitem(crosssections, 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'ProfileType', INDETERMINATE), express_getattr(temp, 'ProfileType', INDETERMINATE)))]), 0) is not False
 
 class IfcSectionedSpine_WR3:
     SCOPE = 'entity'
@@ -6591,7 +6655,7 @@ class IfcSectionedSpine_WR3:
     @staticmethod
     def __call__(self):
         spinecurve = express_getattr(self, 'SpineCurve', INDETERMINATE)
-        assert (express_getattr(spinecurve, 'Dim', INDETERMINATE) == 3) is not False
+        assert value_eq(express_getattr(spinecurve, 'Dim', INDETERMINATE), 3) is not False
 
 def calc_IfcSectionedSpine_Dim(self):
     return 3
@@ -6604,7 +6668,7 @@ class IfcServiceLifeFactor_WR31:
     @staticmethod
     def __call__(self):
         predefinedtype = express_getattr(self, 'PredefinedType', INDETERMINATE)
-        assert (not predefinedtype == express_getattr(IfcServiceLifeFactorTypeEnum, 'USERDEFINED', INDETERMINATE) or exists(express_getattr(self, 'ObjectType', INDETERMINATE))) is not False
+        assert (not value_eq(predefinedtype, express_getattr(IfcServiceLifeFactorTypeEnum, 'USERDEFINED', INDETERMINATE)) or exists(express_getattr(self, 'ObjectType', INDETERMINATE))) is not False
 
 class IfcShapeModel_WR11:
     SCOPE = 'entity'
@@ -6614,7 +6678,7 @@ class IfcShapeModel_WR11:
     @staticmethod
     def __call__(self):
         ofshapeaspect = express_getattr(self, 'OfShapeAspect', INDETERMINATE)
-        assert (sizeof(express_getattr(self, 'OfProductRepresentation', INDETERMINATE)) == 1) ^ (sizeof(express_getattr(self, 'RepresentationMap', INDETERMINATE)) == 1) ^ (sizeof(ofshapeaspect) == 1) is not False
+        assert value_eq(sizeof(express_getattr(self, 'OfProductRepresentation', INDETERMINATE)), 1) ^ value_eq(sizeof(express_getattr(self, 'RepresentationMap', INDETERMINATE)), 1) ^ value_eq(sizeof(ofshapeaspect), 1) is not False
 
 class IfcShapeRepresentation_WR21:
     SCOPE = 'entity'
@@ -6633,7 +6697,7 @@ class IfcShapeRepresentation_WR22:
     @staticmethod
     def __call__(self):
         items = express_getattr(self, 'Items', INDETERMINATE)
-        assert (sizeof([temp for temp in items if 'ifc2x3.ifctopologicalrepresentationitem' in typeof(temp) and (not sizeof(['ifc2x3.ifcvertexpoint', 'ifc2x3.ifcedgecurve', 'ifc2x3.ifcfacesurface'] * typeof(temp)) == 1)]) == 0) is not False
+        assert value_eq(sizeof([temp for temp in items if 'ifc2x3.ifctopologicalrepresentationitem' in typeof(temp) and (not value_eq(sizeof(['ifc2x3.ifcvertexpoint', 'ifc2x3.ifcedgecurve', 'ifc2x3.ifcfacesurface'] * typeof(temp)), 1))]), 0) is not False
 
 class IfcShapeRepresentation_WR23:
     SCOPE = 'entity'
@@ -6664,7 +6728,7 @@ class IfcSlab_WR61:
     @staticmethod
     def __call__(self):
         predefinedtype = express_getattr(self, 'PredefinedType', INDETERMINATE)
-        assert (not exists(predefinedtype) or predefinedtype != express_getattr(IfcSlabTypeEnum, 'USERDEFINED', INDETERMINATE) or (predefinedtype == express_getattr(IfcSlabTypeEnum, 'USERDEFINED', INDETERMINATE) and exists(express_getattr(self, 'ObjectType', INDETERMINATE)))) is not False
+        assert (not exists(predefinedtype) or express_not(value_eq(predefinedtype, express_getattr(IfcSlabTypeEnum, 'USERDEFINED', INDETERMINATE))) or (value_eq(predefinedtype, express_getattr(IfcSlabTypeEnum, 'USERDEFINED', INDETERMINATE)) and exists(express_getattr(self, 'ObjectType', INDETERMINATE)))) is not False
 
 def calc_IfcSolidModel_Dim(self):
     return 3
@@ -6677,7 +6741,7 @@ class IfcSpaceHeaterType_WR1:
     @staticmethod
     def __call__(self):
         predefinedtype = express_getattr(self, 'PredefinedType', INDETERMINATE)
-        assert (predefinedtype != express_getattr(IfcSpaceHeaterTypeEnum, 'USERDEFINED', INDETERMINATE) or (predefinedtype == express_getattr(IfcSpaceHeaterTypeEnum, 'USERDEFINED', INDETERMINATE) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
+        assert (express_not(value_eq(predefinedtype, express_getattr(IfcSpaceHeaterTypeEnum, 'USERDEFINED', INDETERMINATE))) or (value_eq(predefinedtype, express_getattr(IfcSpaceHeaterTypeEnum, 'USERDEFINED', INDETERMINATE)) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
 
 class IfcSpatialStructureElement_WR41:
     SCOPE = 'entity'
@@ -6686,7 +6750,7 @@ class IfcSpatialStructureElement_WR41:
 
     @staticmethod
     def __call__(self):
-        assert (hiindex(express_getattr(self, 'Decomposes', INDETERMINATE)) == 1 and 'ifc2x3.ifcrelaggregates' in typeof(express_getitem(express_getattr(self, 'Decomposes', INDETERMINATE), 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE)) and ('ifc2x3.ifcproject' in typeof(express_getattr(express_getitem(express_getattr(self, 'Decomposes', INDETERMINATE), 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'RelatingObject', INDETERMINATE)) or 'ifc2x3.ifcspatialstructureelement' in typeof(express_getattr(express_getitem(express_getattr(self, 'Decomposes', INDETERMINATE), 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'RelatingObject', INDETERMINATE)))) is not False
+        assert (value_eq(hiindex(express_getattr(self, 'Decomposes', INDETERMINATE)), 1) and 'ifc2x3.ifcrelaggregates' in typeof(express_getitem(express_getattr(self, 'Decomposes', INDETERMINATE), 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE)) and ('ifc2x3.ifcproject' in typeof(express_getattr(express_getitem(express_getattr(self, 'Decomposes', INDETERMINATE), 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'RelatingObject', INDETERMINATE)) or 'ifc2x3.ifcspatialstructureelement' in typeof(express_getattr(express_getitem(express_getattr(self, 'Decomposes', INDETERMINATE), 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'RelatingObject', INDETERMINATE)))) is not False
 
 class IfcStair_WR1:
     SCOPE = 'entity'
@@ -6695,7 +6759,7 @@ class IfcStair_WR1:
 
     @staticmethod
     def __call__(self):
-        assert (hiindex(express_getattr(self, 'IsDecomposedBy', INDETERMINATE)) == 0 or (hiindex(express_getattr(self, 'IsDecomposedBy', INDETERMINATE)) == 1 and (not exists(express_getattr(self, 'Representation', INDETERMINATE))))) is not False
+        assert (value_eq(hiindex(express_getattr(self, 'IsDecomposedBy', INDETERMINATE)), 0) or (value_eq(hiindex(express_getattr(self, 'IsDecomposedBy', INDETERMINATE)), 1) and (not exists(express_getattr(self, 'Representation', INDETERMINATE))))) is not False
 
 class IfcStructuralLinearAction_WR61:
     SCOPE = 'entity'
@@ -6704,7 +6768,7 @@ class IfcStructuralLinearAction_WR61:
 
     @staticmethod
     def __call__(self):
-        assert (sizeof(['ifc2x3.ifcstructuralloadlinearforce', 'ifc2x3.ifcstructuralloadtemperature'] * typeof(express_getattr(self, 'AppliedLoad', INDETERMINATE))) == 1) is not False
+        assert value_eq(sizeof(['ifc2x3.ifcstructuralloadlinearforce', 'ifc2x3.ifcstructuralloadtemperature'] * typeof(express_getattr(self, 'AppliedLoad', INDETERMINATE))), 1) is not False
 
 def calc_IfcStructuralLinearActionVarying_VaryingAppliedLoads(self):
     subsequentappliedloads = express_getattr(self, 'SubsequentAppliedLoads', INDETERMINATE)
@@ -6717,7 +6781,7 @@ class IfcStructuralPlanarAction_WR61:
 
     @staticmethod
     def __call__(self):
-        assert (sizeof(['ifc2x3.ifcstructuralloadplanarforce', 'ifc2x3.ifcstructuralloadtemperature'] * typeof(express_getattr(self, 'AppliedLoad', INDETERMINATE))) == 1) is not False
+        assert value_eq(sizeof(['ifc2x3.ifcstructuralloadplanarforce', 'ifc2x3.ifcstructuralloadtemperature'] * typeof(express_getattr(self, 'AppliedLoad', INDETERMINATE))), 1) is not False
 
 def calc_IfcStructuralPlanarActionVarying_VaryingAppliedLoads(self):
     subsequentappliedloads = express_getattr(self, 'SubsequentAppliedLoads', INDETERMINATE)
@@ -6730,7 +6794,7 @@ class IfcStructuralPointAction_WR61:
 
     @staticmethod
     def __call__(self):
-        assert (sizeof(['ifc2x3.ifcstructuralloadsingleforce', 'ifc2x3.ifcstructuralloadsingledisplacement'] * typeof(express_getattr(self, 'AppliedLoad', INDETERMINATE))) == 1) is not False
+        assert value_eq(sizeof(['ifc2x3.ifcstructuralloadsingleforce', 'ifc2x3.ifcstructuralloadsingledisplacement'] * typeof(express_getattr(self, 'AppliedLoad', INDETERMINATE))), 1) is not False
 
 class IfcStructuralPointReaction_WR61:
     SCOPE = 'entity'
@@ -6739,7 +6803,7 @@ class IfcStructuralPointReaction_WR61:
 
     @staticmethod
     def __call__(self):
-        assert (sizeof(['ifc2x3.ifcstructuralloadsingleforce', 'ifc2x3.ifcstructuralloadsingledisplacement'] * typeof(express_getattr(self, 'AppliedLoad', INDETERMINATE))) == 1) is not False
+        assert value_eq(sizeof(['ifc2x3.ifcstructuralloadsingleforce', 'ifc2x3.ifcstructuralloadsingledisplacement'] * typeof(express_getattr(self, 'AppliedLoad', INDETERMINATE))), 1) is not False
 
 class IfcStructuralProfileProperties_WR21:
     SCOPE = 'entity'
@@ -6797,7 +6861,7 @@ class IfcStructuralSurfaceMemberVarying_WR62:
 
     @staticmethod
     def __call__(self):
-        assert (sizeof([temp for temp in express_getattr(express_getattr(self, 'VaryingThicknessLocation', INDETERMINATE), 'ShapeRepresentations', INDETERMINATE) if not sizeof(express_getattr(temp, 'Items', INDETERMINATE)) == 1]) == 0) is not False
+        assert value_eq(sizeof([temp for temp in express_getattr(express_getattr(self, 'VaryingThicknessLocation', INDETERMINATE), 'ShapeRepresentations', INDETERMINATE) if not value_eq(sizeof(express_getattr(temp, 'Items', INDETERMINATE)), 1)]), 0) is not False
 
 class IfcStructuralSurfaceMemberVarying_WR63:
     SCOPE = 'entity'
@@ -6806,7 +6870,7 @@ class IfcStructuralSurfaceMemberVarying_WR63:
 
     @staticmethod
     def __call__(self):
-        assert (sizeof([temp for temp in express_getattr(express_getattr(self, 'VaryingThicknessLocation', INDETERMINATE), 'ShapeRepresentations', INDETERMINATE) if not ('ifc2x3.ifccartesianpoint' in typeof(express_getitem(express_getattr(temp, 'Items', INDETERMINATE), 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE)) or 'ifc2x3.ifcpointonsurface' in typeof(express_getitem(express_getattr(temp, 'Items', INDETERMINATE), 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE)))]) == 0) is not False
+        assert value_eq(sizeof([temp for temp in express_getattr(express_getattr(self, 'VaryingThicknessLocation', INDETERMINATE), 'ShapeRepresentations', INDETERMINATE) if not ('ifc2x3.ifccartesianpoint' in typeof(express_getitem(express_getattr(temp, 'Items', INDETERMINATE), 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE)) or 'ifc2x3.ifcpointonsurface' in typeof(express_getitem(express_getattr(temp, 'Items', INDETERMINATE), 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE)))]), 0) is not False
 
 def calc_IfcStructuralSurfaceMemberVarying_VaryingThickness(self):
     subsequentthickness = express_getattr(self, 'SubsequentThickness', INDETERMINATE)
@@ -6820,7 +6884,7 @@ class IfcStructuredDimensionCallout_WR31:
     @staticmethod
     def __call__(self):
         contents = express_getattr(self, 'Contents', INDETERMINATE)
-        assert (sizeof([ato for ato in [con for con in express_getattr(self, 'contents', INDETERMINATE) if 'ifc2x3.ifcannotationtextoccurrence' in typeof(con)] if not express_getattr(express_getattr(ato, 'Name', INDETERMINATE), 'lower', INDETERMINATE)() in ['dimension value', 'tolerance value', 'unit text', 'prefix text', 'suffix text']]) == 0) is not False
+        assert value_eq(sizeof([ato for ato in [con for con in express_getattr(self, 'contents', INDETERMINATE) if 'ifc2x3.ifcannotationtextoccurrence' in typeof(con)] if not express_getattr(express_getattr(ato, 'Name', INDETERMINATE), 'lower', INDETERMINATE)() in ['dimension value', 'tolerance value', 'unit text', 'prefix text', 'suffix text']]), 0) is not False
 
 class IfcStyledItem_WR11:
     SCOPE = 'entity'
@@ -6830,7 +6894,7 @@ class IfcStyledItem_WR11:
     @staticmethod
     def __call__(self):
         styles = express_getattr(self, 'Styles', INDETERMINATE)
-        assert (sizeof(styles) == 1) is not False
+        assert value_eq(sizeof(styles), 1) is not False
 
 class IfcStyledItem_WR12:
     SCOPE = 'entity'
@@ -6849,7 +6913,7 @@ class IfcStyledRepresentation_WR21:
 
     @staticmethod
     def __call__(self):
-        assert (sizeof([temp for temp in express_getattr(self, 'Items', INDETERMINATE) if not 'ifc2x3.ifcstyleditem' in typeof(temp)]) == 0) is not False
+        assert value_eq(sizeof([temp for temp in express_getattr(self, 'Items', INDETERMINATE) if not 'ifc2x3.ifcstyleditem' in typeof(temp)]), 0) is not False
 
 class IfcSurfaceOfLinearExtrusion_WR41:
     SCOPE = 'entity'
@@ -6923,7 +6987,7 @@ class IfcSweptAreaSolid_WR22:
     @staticmethod
     def __call__(self):
         sweptarea = express_getattr(self, 'SweptArea', INDETERMINATE)
-        assert (express_getattr(sweptarea, 'ProfileType', INDETERMINATE) == express_getattr(IfcProfileTypeEnum, 'Area', INDETERMINATE)) is not False
+        assert value_eq(express_getattr(sweptarea, 'ProfileType', INDETERMINATE), express_getattr(IfcProfileTypeEnum, 'Area', INDETERMINATE)) is not False
 
 class IfcSweptDiskSolid_WR1:
     SCOPE = 'entity'
@@ -6933,7 +6997,7 @@ class IfcSweptDiskSolid_WR1:
     @staticmethod
     def __call__(self):
         directrix = express_getattr(self, 'Directrix', INDETERMINATE)
-        assert (express_getattr(directrix, 'Dim', INDETERMINATE) == 3) is not False
+        assert value_eq(express_getattr(directrix, 'Dim', INDETERMINATE), 3) is not False
 
 class IfcSweptDiskSolid_WR2:
     SCOPE = 'entity'
@@ -6964,7 +7028,7 @@ class IfcSweptSurface_WR2:
     @staticmethod
     def __call__(self):
         sweptcurve = express_getattr(self, 'SweptCurve', INDETERMINATE)
-        assert (express_getattr(sweptcurve, 'ProfileType', INDETERMINATE) == express_getattr(IfcProfileTypeEnum, 'Curve', INDETERMINATE)) is not False
+        assert value_eq(express_getattr(sweptcurve, 'ProfileType', INDETERMINATE), express_getattr(IfcProfileTypeEnum, 'Curve', INDETERMINATE)) is not False
 
 def calc_IfcSweptSurface_Dim(self):
     position = express_getattr(self, 'Position', INDETERMINATE)
@@ -7000,7 +7064,7 @@ class IfcTable_WR1:
     @staticmethod
     def __call__(self):
         rows = express_getattr(self, 'Rows', INDETERMINATE)
-        assert (sizeof([temp for temp in rows if hiindex(express_getattr(temp, 'RowCells', INDETERMINATE)) != hiindex(express_getattr(express_getitem(rows, 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'RowCells', INDETERMINATE))]) == 0) is not False
+        assert value_eq(sizeof([temp for temp in rows if express_not(value_eq(hiindex(express_getattr(temp, 'RowCells', INDETERMINATE)), hiindex(express_getattr(express_getitem(rows, 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'RowCells', INDETERMINATE))))]), 0) is not False
 
 class IfcTable_WR2:
     SCOPE = 'entity'
@@ -7010,7 +7074,7 @@ class IfcTable_WR2:
     @staticmethod
     def __call__(self):
         rows = express_getattr(self, 'Rows', INDETERMINATE)
-        assert (sizeof([temp for temp in rows if hiindex(express_getattr(temp, 'RowCells', INDETERMINATE)) != hiindex(express_getattr(express_getitem(rows, 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'RowCells', INDETERMINATE))]) == 0) is not False
+        assert value_eq(sizeof([temp for temp in rows if express_not(value_eq(hiindex(express_getattr(temp, 'RowCells', INDETERMINATE)), hiindex(express_getattr(express_getitem(rows, 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'RowCells', INDETERMINATE))))]), 0) is not False
 
 class IfcTable_WR3:
     SCOPE = 'entity'
@@ -7042,7 +7106,7 @@ class IfcTankType_WR1:
     @staticmethod
     def __call__(self):
         predefinedtype = express_getattr(self, 'PredefinedType', INDETERMINATE)
-        assert (predefinedtype != express_getattr(IfcTankTypeEnum, 'USERDEFINED', INDETERMINATE) or (predefinedtype == express_getattr(IfcTankTypeEnum, 'USERDEFINED', INDETERMINATE) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
+        assert (express_not(value_eq(predefinedtype, express_getattr(IfcTankTypeEnum, 'USERDEFINED', INDETERMINATE))) or (value_eq(predefinedtype, express_getattr(IfcTankTypeEnum, 'USERDEFINED', INDETERMINATE)) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
 
 class IfcTask_WR1:
     SCOPE = 'entity'
@@ -7051,7 +7115,7 @@ class IfcTask_WR1:
 
     @staticmethod
     def __call__(self):
-        assert (sizeof([temp for temp in express_getattr(self, 'Decomposes', INDETERMINATE) if not 'ifc2x3.ifcrelnests' in typeof(temp)]) == 0) is not False
+        assert value_eq(sizeof([temp for temp in express_getattr(self, 'Decomposes', INDETERMINATE) if not 'ifc2x3.ifcrelnests' in typeof(temp)]), 0) is not False
 
 class IfcTask_WR2:
     SCOPE = 'entity'
@@ -7060,7 +7124,7 @@ class IfcTask_WR2:
 
     @staticmethod
     def __call__(self):
-        assert (sizeof([temp for temp in express_getattr(self, 'IsDecomposedBy', INDETERMINATE) if not 'ifc2x3.ifcrelnests' in typeof(temp)]) == 0) is not False
+        assert value_eq(sizeof([temp for temp in express_getattr(self, 'IsDecomposedBy', INDETERMINATE) if not 'ifc2x3.ifcrelnests' in typeof(temp)]), 0) is not False
 
 class IfcTask_WR3:
     SCOPE = 'entity'
@@ -7093,7 +7157,7 @@ class IfcTendon_WR1:
     @staticmethod
     def __call__(self):
         predefinedtype = express_getattr(self, 'PredefinedType', INDETERMINATE)
-        assert (predefinedtype != express_getattr(IfcTendonTypeEnum, 'USERDEFINED', INDETERMINATE) or (predefinedtype == express_getattr(IfcTendonTypeEnum, 'USERDEFINED', INDETERMINATE) and exists(express_getattr(self, 'ObjectType', INDETERMINATE)))) is not False
+        assert (express_not(value_eq(predefinedtype, express_getattr(IfcTendonTypeEnum, 'USERDEFINED', INDETERMINATE))) or (value_eq(predefinedtype, express_getattr(IfcTendonTypeEnum, 'USERDEFINED', INDETERMINATE)) and exists(express_getattr(self, 'ObjectType', INDETERMINATE)))) is not False
 
 class IfcTextLiteralWithExtent_WR31:
     SCOPE = 'entity'
@@ -7131,7 +7195,7 @@ class IfcTimeSeriesSchedule_WR41:
     @staticmethod
     def __call__(self):
         timeseriesscheduletype = express_getattr(self, 'TimeSeriesScheduleType', INDETERMINATE)
-        assert (not timeseriesscheduletype == express_getattr(IfcTimeSeriesScheduleTypeEnum, 'USERDEFINED', INDETERMINATE) or exists(express_getattr(self, 'ObjectType', INDETERMINATE))) is not False
+        assert (not value_eq(timeseriesscheduletype, express_getattr(IfcTimeSeriesScheduleTypeEnum, 'USERDEFINED', INDETERMINATE)) or exists(express_getattr(self, 'ObjectType', INDETERMINATE))) is not False
 
 class IfcTopologyRepresentation_WR21:
     SCOPE = 'entity'
@@ -7140,7 +7204,7 @@ class IfcTopologyRepresentation_WR21:
 
     @staticmethod
     def __call__(self):
-        assert (sizeof([temp for temp in express_getattr(self, 'Items', INDETERMINATE) if not 'ifc2x3.ifctopologicalrepresentationitem' in typeof(temp)]) == 0) is not False
+        assert value_eq(sizeof([temp for temp in express_getattr(self, 'Items', INDETERMINATE) if not 'ifc2x3.ifctopologicalrepresentationitem' in typeof(temp)]), 0) is not False
 
 class IfcTopologyRepresentation_WR22:
     SCOPE = 'entity'
@@ -7168,7 +7232,7 @@ class IfcTrimmedCurve_WR41:
     @staticmethod
     def __call__(self):
         trim1 = express_getattr(self, 'Trim1', INDETERMINATE)
-        assert (hiindex(trim1) == 1 or typeof(express_getitem(trim1, 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE)) != typeof(express_getitem(trim1, 2 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE))) is not False
+        assert (value_eq(hiindex(trim1), 1) or express_not(value_eq(typeof(express_getitem(trim1, 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE)), typeof(express_getitem(trim1, 2 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE))))) is not False
 
 class IfcTrimmedCurve_WR42:
     SCOPE = 'entity'
@@ -7178,7 +7242,7 @@ class IfcTrimmedCurve_WR42:
     @staticmethod
     def __call__(self):
         trim2 = express_getattr(self, 'Trim2', INDETERMINATE)
-        assert (hiindex(trim2) == 1 or typeof(express_getitem(trim2, 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE)) != typeof(express_getitem(trim2, 2 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE))) is not False
+        assert (value_eq(hiindex(trim2), 1) or express_not(value_eq(typeof(express_getitem(trim2, 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE)), typeof(express_getitem(trim2, 2 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE))))) is not False
 
 class IfcTrimmedCurve_WR43:
     SCOPE = 'entity'
@@ -7198,7 +7262,7 @@ class IfcTubeBundleType_WR1:
     @staticmethod
     def __call__(self):
         predefinedtype = express_getattr(self, 'PredefinedType', INDETERMINATE)
-        assert (predefinedtype != express_getattr(IfcTubeBundleTypeEnum, 'USERDEFINED', INDETERMINATE) or (predefinedtype == express_getattr(IfcTubeBundleTypeEnum, 'USERDEFINED', INDETERMINATE) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
+        assert (express_not(value_eq(predefinedtype, express_getattr(IfcTubeBundleTypeEnum, 'USERDEFINED', INDETERMINATE))) or (value_eq(predefinedtype, express_getattr(IfcTubeBundleTypeEnum, 'USERDEFINED', INDETERMINATE)) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
 
 class IfcTypeObject_WR1:
     SCOPE = 'entity'
@@ -7216,7 +7280,7 @@ class IfcTypeProduct_WR41:
 
     @staticmethod
     def __call__(self):
-        assert (not exists(lambda: express_getitem(express_getattr(self, 'ObjectTypeOf', INDETERMINATE), 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE)) or sizeof([temp for temp in express_getattr(express_getitem(express_getattr(self, 'ObjectTypeOf', INDETERMINATE), 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'RelatedObjects', INDETERMINATE) if not 'ifc2x3.ifcproduct' in typeof(temp)]) == 0) is not False
+        assert (not exists(lambda: express_getitem(express_getattr(self, 'ObjectTypeOf', INDETERMINATE), 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE)) or value_eq(sizeof([temp for temp in express_getattr(express_getitem(express_getattr(self, 'ObjectTypeOf', INDETERMINATE), 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'RelatedObjects', INDETERMINATE) if not 'ifc2x3.ifcproduct' in typeof(temp)]), 0)) is not False
 
 class IfcUShapeProfileDef_WR21:
     SCOPE = 'entity'
@@ -7258,7 +7322,7 @@ class IfcUnitaryEquipmentType_WR1:
     @staticmethod
     def __call__(self):
         predefinedtype = express_getattr(self, 'PredefinedType', INDETERMINATE)
-        assert (predefinedtype != express_getattr(IfcUnitaryEquipmentTypeEnum, 'USERDEFINED', INDETERMINATE) or (predefinedtype == express_getattr(IfcUnitaryEquipmentTypeEnum, 'USERDEFINED', INDETERMINATE) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
+        assert (express_not(value_eq(predefinedtype, express_getattr(IfcUnitaryEquipmentTypeEnum, 'USERDEFINED', INDETERMINATE))) or (value_eq(predefinedtype, express_getattr(IfcUnitaryEquipmentTypeEnum, 'USERDEFINED', INDETERMINATE)) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
 
 class IfcValveType_WR1:
     SCOPE = 'entity'
@@ -7268,7 +7332,7 @@ class IfcValveType_WR1:
     @staticmethod
     def __call__(self):
         predefinedtype = express_getattr(self, 'PredefinedType', INDETERMINATE)
-        assert (predefinedtype != express_getattr(IfcValveTypeEnum, 'USERDEFINED', INDETERMINATE) or (predefinedtype == express_getattr(IfcValveTypeEnum, 'USERDEFINED', INDETERMINATE) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
+        assert (express_not(value_eq(predefinedtype, express_getattr(IfcValveTypeEnum, 'USERDEFINED', INDETERMINATE))) or (value_eq(predefinedtype, express_getattr(IfcValveTypeEnum, 'USERDEFINED', INDETERMINATE)) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
 
 class IfcVector_WR1:
     SCOPE = 'entity'
@@ -7292,7 +7356,7 @@ class IfcVibrationIsolatorType_WR1:
     @staticmethod
     def __call__(self):
         predefinedtype = express_getattr(self, 'PredefinedType', INDETERMINATE)
-        assert (predefinedtype != express_getattr(IfcVibrationIsolatorTypeEnum, 'USERDEFINED', INDETERMINATE) or (predefinedtype == express_getattr(IfcVibrationIsolatorTypeEnum, 'USERDEFINED', INDETERMINATE) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
+        assert (express_not(value_eq(predefinedtype, express_getattr(IfcVibrationIsolatorTypeEnum, 'USERDEFINED', INDETERMINATE))) or (value_eq(predefinedtype, express_getattr(IfcVibrationIsolatorTypeEnum, 'USERDEFINED', INDETERMINATE)) and exists(express_getattr(self, 'ElementType', INDETERMINATE)))) is not False
 
 class IfcWall_WR1:
     SCOPE = 'entity'
@@ -7310,7 +7374,7 @@ class IfcWallStandardCase_WR1:
 
     @staticmethod
     def __call__(self):
-        assert (sizeof([temp for temp in usedin(self, 'ifc2x3.ifcrelassociates.relatedobjects') if 'ifc2x3.ifcrelassociatesmaterial' in typeof(temp) and 'ifc2x3.ifcmateriallayersetusage' in typeof(express_getattr(temp, 'RelatingMaterial', INDETERMINATE))]) == 1) is not False
+        assert value_eq(sizeof([temp for temp in usedin(self, 'ifc2x3.ifcrelassociates.relatedobjects') if 'ifc2x3.ifcrelassociatesmaterial' in typeof(temp) and 'ifc2x3.ifcmateriallayersetusage' in typeof(express_getattr(temp, 'RelatingMaterial', INDETERMINATE))]), 1) is not False
 
 class IfcWindowLiningProperties_WR31:
     SCOPE = 'entity'
@@ -7362,7 +7426,7 @@ class IfcWorkControl_WR1:
     @staticmethod
     def __call__(self):
         workcontroltype = express_getattr(self, 'WorkControlType', INDETERMINATE)
-        assert (workcontroltype != express_getattr(IfcWorkControlTypeEnum, 'USERDEFINED', INDETERMINATE) or (workcontroltype == express_getattr(IfcWorkControlTypeEnum, 'USERDEFINED', INDETERMINATE) and exists(express_getattr(self, 'UserDefinedControlType', INDETERMINATE)))) is not False
+        assert (express_not(value_eq(workcontroltype, express_getattr(IfcWorkControlTypeEnum, 'USERDEFINED', INDETERMINATE))) or (value_eq(workcontroltype, express_getattr(IfcWorkControlTypeEnum, 'USERDEFINED', INDETERMINATE)) and exists(express_getattr(self, 'UserDefinedControlType', INDETERMINATE)))) is not False
 
 class IfcZShapeProfileDef_WR21:
     SCOPE = 'entity'
@@ -7382,7 +7446,7 @@ class IfcZone_WR1:
 
     @staticmethod
     def __call__(self):
-        assert (sizeof([temp for temp in express_getattr(express_getattr(self, 'IsGroupedBy', INDETERMINATE), 'RelatedObjects', INDETERMINATE) if not ('ifc2x3.ifczone' in typeof(temp) or 'ifc2x3.ifcspace' in typeof(temp))]) == 0) is not False
+        assert value_eq(sizeof([temp for temp in express_getattr(express_getattr(self, 'IsGroupedBy', INDETERMINATE), 'RelatedObjects', INDETERMINATE) if not ('ifc2x3.ifczone' in typeof(temp) or 'ifc2x3.ifcspace' in typeof(temp))]), 0) is not False
 
 class IfcRepresentationContextSameWCS:
     SCOPE = 'file'
@@ -7393,11 +7457,11 @@ class IfcRepresentationContextSameWCS:
         isdifferent = False
         if sizeof(IfcGeometricRepresentationContext) > 1:
             for i in range(2, hiindex(IfcGeometricRepresentationContext) + 1):
-                if express_getattr(express_getitem(IfcGeometricRepresentationContext, 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'WorldCoordinateSystem', INDETERMINATE) != express_getattr(express_getitem(IfcGeometricRepresentationContext, i - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'WorldCoordinateSystem', INDETERMINATE):
+                if express_not(identity_eq(express_getattr(express_getitem(IfcGeometricRepresentationContext, 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'WorldCoordinateSystem', INDETERMINATE), express_getattr(express_getitem(IfcGeometricRepresentationContext, i - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'WorldCoordinateSystem', INDETERMINATE))):
                     isdifferent = not IfcSameValidPrecision(express_getattr(express_getitem(IfcGeometricRepresentationContext, 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'Precision', INDETERMINATE), express_getattr(express_getitem(IfcGeometricRepresentationContext, i - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'Precision', INDETERMINATE)) or not IfcSameAxis2Placement(express_getattr(express_getitem(IfcGeometricRepresentationContext, 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'WorldCoordinateSystem', INDETERMINATE), express_getattr(express_getitem(IfcGeometricRepresentationContext, i - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'WorldCoordinateSystem', INDETERMINATE), express_getattr(express_getitem(IfcGeometricRepresentationContext, 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'Precision', INDETERMINATE))
-                    if isdifferent == True:
+                    if value_eq(isdifferent, True):
                         break
-        assert (isdifferent == False) is not False
+        assert value_eq(isdifferent, False) is not False
 
 class IfcSingleProjectInstance:
     SCOPE = 'file'
@@ -7421,7 +7485,7 @@ def IfcAddToBeginOfList(ascalar, alist):
     return result
 
 def IfcBaseAxis(dim, axis1, axis2, axis3):
-    if dim == 3:
+    if value_eq(dim, 3):
         d1 = nvl(IfcNormalise(axis3), IfcDirection(DirectionRatios=[0.0, 0.0, 1.0]))
         d2 = IfcFirstProjAxis(d1, axis1)
         u = [d2, IfcSecondProjAxis(d1, d2, axis2), d1]
@@ -7459,147 +7523,147 @@ def IfcBuildAxes(axis, refdirection):
 
 def IfcCorrectDimensions(m, dim):
     if m == lengthunit:
-        if dim == IfcDimensionalExponents(1, 0, 0, 0, 0, 0, 0):
+        if value_eq(dim, IfcDimensionalExponents(1, 0, 0, 0, 0, 0, 0)):
             return True
         else:
             return False
     elif m == massunit:
-        if dim == IfcDimensionalExponents(0, 1, 0, 0, 0, 0, 0):
+        if value_eq(dim, IfcDimensionalExponents(0, 1, 0, 0, 0, 0, 0)):
             return True
         else:
             return False
     elif m == timeunit:
-        if dim == IfcDimensionalExponents(0, 0, 1, 0, 0, 0, 0):
+        if value_eq(dim, IfcDimensionalExponents(0, 0, 1, 0, 0, 0, 0)):
             return True
         else:
             return False
     elif m == electriccurrentunit:
-        if dim == IfcDimensionalExponents(0, 0, 0, 1, 0, 0, 0):
+        if value_eq(dim, IfcDimensionalExponents(0, 0, 0, 1, 0, 0, 0)):
             return True
         else:
             return False
     elif m == thermodynamictemperatureunit:
-        if dim == IfcDimensionalExponents(0, 0, 0, 0, 1, 0, 0):
+        if value_eq(dim, IfcDimensionalExponents(0, 0, 0, 0, 1, 0, 0)):
             return True
         else:
             return False
     elif m == amountofsubstanceunit:
-        if dim == IfcDimensionalExponents(0, 0, 0, 0, 0, 1, 0):
+        if value_eq(dim, IfcDimensionalExponents(0, 0, 0, 0, 0, 1, 0)):
             return True
         else:
             return False
     elif m == luminousintensityunit:
-        if dim == IfcDimensionalExponents(0, 0, 0, 0, 0, 0, 1):
+        if value_eq(dim, IfcDimensionalExponents(0, 0, 0, 0, 0, 0, 1)):
             return True
         else:
             return False
     elif m == planeangleunit:
-        if dim == IfcDimensionalExponents(0, 0, 0, 0, 0, 0, 0):
+        if value_eq(dim, IfcDimensionalExponents(0, 0, 0, 0, 0, 0, 0)):
             return True
         else:
             return False
     elif m == solidangleunit:
-        if dim == IfcDimensionalExponents(0, 0, 0, 0, 0, 0, 0):
+        if value_eq(dim, IfcDimensionalExponents(0, 0, 0, 0, 0, 0, 0)):
             return True
         else:
             return False
     elif m == areaunit:
-        if dim == IfcDimensionalExponents(2, 0, 0, 0, 0, 0, 0):
+        if value_eq(dim, IfcDimensionalExponents(2, 0, 0, 0, 0, 0, 0)):
             return True
         else:
             return False
     elif m == volumeunit:
-        if dim == IfcDimensionalExponents(3, 0, 0, 0, 0, 0, 0):
+        if value_eq(dim, IfcDimensionalExponents(3, 0, 0, 0, 0, 0, 0)):
             return True
         else:
             return False
     elif m == absorbeddoseunit:
-        if dim == IfcDimensionalExponents(2, 0, -2, 0, 0, 0, 0):
+        if value_eq(dim, IfcDimensionalExponents(2, 0, -2, 0, 0, 0, 0)):
             return True
         else:
             return False
     elif m == radioactivityunit:
-        if dim == IfcDimensionalExponents(0, 0, -1, 0, 0, 0, 0):
+        if value_eq(dim, IfcDimensionalExponents(0, 0, -1, 0, 0, 0, 0)):
             return True
         else:
             return False
     elif m == electriccapacitanceunit:
-        if dim == IfcDimensionalExponents(-2, 1, 4, 1, 0, 0, 0):
+        if value_eq(dim, IfcDimensionalExponents(-2, 1, 4, 1, 0, 0, 0)):
             return True
         else:
             return False
     elif m == doseequivalentunit:
-        if dim == IfcDimensionalExponents(2, 0, -2, 0, 0, 0, 0):
+        if value_eq(dim, IfcDimensionalExponents(2, 0, -2, 0, 0, 0, 0)):
             return True
         else:
             return False
     elif m == electricchargeunit:
-        if dim == IfcDimensionalExponents(0, 0, 1, 1, 0, 0, 0):
+        if value_eq(dim, IfcDimensionalExponents(0, 0, 1, 1, 0, 0, 0)):
             return True
         else:
             return False
     elif m == electricconductanceunit:
-        if dim == IfcDimensionalExponents(-2, -1, 3, 2, 0, 0, 0):
+        if value_eq(dim, IfcDimensionalExponents(-2, -1, 3, 2, 0, 0, 0)):
             return True
         else:
             return False
     elif m == electricvoltageunit:
-        if dim == IfcDimensionalExponents(2, 1, -3, -1, 0, 0, 0):
+        if value_eq(dim, IfcDimensionalExponents(2, 1, -3, -1, 0, 0, 0)):
             return True
         else:
             return False
     elif m == electricresistanceunit:
-        if dim == IfcDimensionalExponents(2, 1, -3, -2, 0, 0, 0):
+        if value_eq(dim, IfcDimensionalExponents(2, 1, -3, -2, 0, 0, 0)):
             return True
         else:
             return False
     elif m == energyunit:
-        if dim == IfcDimensionalExponents(2, 1, -2, 0, 0, 0, 0):
+        if value_eq(dim, IfcDimensionalExponents(2, 1, -2, 0, 0, 0, 0)):
             return True
         else:
             return False
     elif m == forceunit:
-        if dim == IfcDimensionalExponents(1, 1, -2, 0, 0, 0, 0):
+        if value_eq(dim, IfcDimensionalExponents(1, 1, -2, 0, 0, 0, 0)):
             return True
         else:
             return False
     elif m == frequencyunit:
-        if dim == IfcDimensionalExponents(0, 0, -1, 0, 0, 0, 0):
+        if value_eq(dim, IfcDimensionalExponents(0, 0, -1, 0, 0, 0, 0)):
             return True
         else:
             return False
     elif m == inductanceunit:
-        if dim == IfcDimensionalExponents(2, 1, -2, -2, 0, 0, 0):
+        if value_eq(dim, IfcDimensionalExponents(2, 1, -2, -2, 0, 0, 0)):
             return True
         else:
             return False
     elif m == illuminanceunit:
-        if dim == IfcDimensionalExponents(-2, 0, 0, 0, 0, 0, 1):
+        if value_eq(dim, IfcDimensionalExponents(-2, 0, 0, 0, 0, 0, 1)):
             return True
         else:
             return False
     elif m == luminousfluxunit:
-        if dim == IfcDimensionalExponents(0, 0, 0, 0, 0, 0, 1):
+        if value_eq(dim, IfcDimensionalExponents(0, 0, 0, 0, 0, 0, 1)):
             return True
         else:
             return False
     elif m == magneticfluxunit:
-        if dim == IfcDimensionalExponents(2, 1, -2, -1, 0, 0, 0):
+        if value_eq(dim, IfcDimensionalExponents(2, 1, -2, -1, 0, 0, 0)):
             return True
         else:
             return False
     elif m == magneticfluxdensityunit:
-        if dim == IfcDimensionalExponents(0, 1, -2, -1, 0, 0, 0):
+        if value_eq(dim, IfcDimensionalExponents(0, 1, -2, -1, 0, 0, 0)):
             return True
         else:
             return False
     elif m == powerunit:
-        if dim == IfcDimensionalExponents(2, 1, -3, 0, 0, 0, 0):
+        if value_eq(dim, IfcDimensionalExponents(2, 1, -3, 0, 0, 0, 0)):
             return True
         else:
             return False
     elif m == pressureunit:
-        if dim == IfcDimensionalExponents(-1, 1, -2, 0, 0, 0, 0):
+        if value_eq(dim, IfcDimensionalExponents(-1, 1, -2, 0, 0, 0, 0)):
             return True
         else:
             return False
@@ -7617,7 +7681,7 @@ def IfcCorrectFillAreaStyle(styles):
     colour = sizeof([style for style in styles if 'ifc2x3.ifccolour' in typeof(style)])
     if external > 1:
         return False
-    if external == 1 and (hatching > 0 or tiles > 0 or colour > 0):
+    if value_eq(external, 1) and (hatching > 0 or tiles > 0 or colour > 0):
         return False
     if colour > 1:
         return False
@@ -7633,7 +7697,7 @@ def IfcCorrectLocalPlacement(axisplacement, relplacement):
             if 'ifc2x3.ifcaxis2placement2d' in typeof(axisplacement):
                 return True
             if 'ifc2x3.ifcaxis2placement3d' in typeof(axisplacement):
-                if express_getattr(express_getattr(relplacement, 'RelativePlacement', INDETERMINATE), 'Dim', INDETERMINATE) == 3:
+                if value_eq(express_getattr(express_getattr(relplacement, 'RelativePlacement', INDETERMINATE), 'Dim', INDETERMINATE), 3):
                     return True
                 else:
                     return False
@@ -7648,25 +7712,25 @@ def IfcCorrectObjectAssignment(constraint, objects):
         return True
     elif constraint == express_getattr(IfcObjectTypeEnum, 'PRODUCT', INDETERMINATE):
         count = sizeof([temp for temp in objects if not 'ifc2x3.ifcproduct' in typeof(temp)])
-        return count == 0
+        return value_eq(count, 0)
     elif constraint == express_getattr(IfcObjectTypeEnum, 'PROCESS', INDETERMINATE):
         count = sizeof([temp for temp in objects if not 'ifc2x3.ifcprocess' in typeof(temp)])
-        return count == 0
+        return value_eq(count, 0)
     elif constraint == express_getattr(IfcObjectTypeEnum, 'CONTROL', INDETERMINATE):
         count = sizeof([temp for temp in objects if not 'ifc2x3.ifccontrol' in typeof(temp)])
-        return count == 0
+        return value_eq(count, 0)
     elif constraint == express_getattr(IfcObjectTypeEnum, 'RESOURCE', INDETERMINATE):
         count = sizeof([temp for temp in objects if not 'ifc2x3.ifcresource' in typeof(temp)])
-        return count == 0
+        return value_eq(count, 0)
     elif constraint == express_getattr(IfcObjectTypeEnum, 'ACTOR', INDETERMINATE):
         count = sizeof([temp for temp in objects if not 'ifc2x3.ifcactor' in typeof(temp)])
-        return count == 0
+        return value_eq(count, 0)
     elif constraint == express_getattr(IfcObjectTypeEnum, 'GROUP', INDETERMINATE):
         count = sizeof([temp for temp in objects if not 'ifc2x3.ifcgroup' in typeof(temp)])
-        return count == 0
+        return value_eq(count, 0)
     elif constraint == express_getattr(IfcObjectTypeEnum, 'PROJECT', INDETERMINATE):
         count = sizeof([temp for temp in objects if not 'ifc2x3.ifcproject' in typeof(temp)])
-        return count == 0
+        return value_eq(count, 0)
     else:
         return None
 
@@ -7676,18 +7740,18 @@ def IfcCorrectUnitAssignment(units):
     monetaryunitnumber = 0
     namedunitnames = express_set([])
     derivedunitnames = express_set([])
-    namedunitnumber = sizeof([temp for temp in units if 'ifc2x3.ifcnamedunit' in typeof(temp) and (not express_getattr(temp, 'UnitType', INDETERMINATE) == express_getattr(IfcUnitEnum, 'USERDEFINED', INDETERMINATE))])
-    derivedunitnumber = sizeof([temp for temp in units if 'ifc2x3.ifcderivedunit' in typeof(temp) and (not express_getattr(temp, 'UnitType', INDETERMINATE) == express_getattr(IfcDerivedUnitEnum, 'USERDEFINED', INDETERMINATE))])
+    namedunitnumber = sizeof([temp for temp in units if 'ifc2x3.ifcnamedunit' in typeof(temp) and (not value_eq(express_getattr(temp, 'UnitType', INDETERMINATE), express_getattr(IfcUnitEnum, 'USERDEFINED', INDETERMINATE)))])
+    derivedunitnumber = sizeof([temp for temp in units if 'ifc2x3.ifcderivedunit' in typeof(temp) and (not value_eq(express_getattr(temp, 'UnitType', INDETERMINATE), express_getattr(IfcDerivedUnitEnum, 'USERDEFINED', INDETERMINATE)))])
     monetaryunitnumber = sizeof([temp for temp in units if 'ifc2x3.ifcmonetaryunit' in typeof(temp)])
     for i in range(1, sizeof(units) + 1):
-        if 'ifc2x3.ifcnamedunit' in typeof(express_getitem(units, i - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE)) and (not express_getattr(express_getitem(units, i - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'UnitType', INDETERMINATE) == express_getattr(IfcUnitEnum, 'USERDEFINED', INDETERMINATE)):
+        if 'ifc2x3.ifcnamedunit' in typeof(express_getitem(units, i - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE)) and (not value_eq(express_getattr(express_getitem(units, i - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'UnitType', INDETERMINATE), express_getattr(IfcUnitEnum, 'USERDEFINED', INDETERMINATE))):
             namedunitnames = namedunitnames + express_getattr(express_getitem(units, i - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'UnitType', INDETERMINATE)
-        if 'ifc2x3.ifcderivedunit' in typeof(express_getitem(units, i - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE)) and (not express_getattr(express_getitem(units, i - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'UnitType', INDETERMINATE) == express_getattr(IfcDerivedUnitEnum, 'USERDEFINED', INDETERMINATE)):
+        if 'ifc2x3.ifcderivedunit' in typeof(express_getitem(units, i - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE)) and (not value_eq(express_getattr(express_getitem(units, i - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'UnitType', INDETERMINATE), express_getattr(IfcDerivedUnitEnum, 'USERDEFINED', INDETERMINATE))):
             derivedunitnames = derivedunitnames + express_getattr(express_getitem(units, i - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'UnitType', INDETERMINATE)
-    return sizeof(namedunitnames) == namedunitnumber and sizeof(derivedunitnames) == derivedunitnumber and (monetaryunitnumber <= 1)
+    return value_eq(sizeof(namedunitnames), namedunitnumber) and value_eq(sizeof(derivedunitnames), derivedunitnumber) and (monetaryunitnumber <= 1)
 
 def IfcCrossProduct(arg1, arg2):
-    if (not exists(arg1) or express_getattr(arg1, 'Dim', INDETERMINATE) == 2) or (not exists(arg2) or express_getattr(arg2, 'Dim', INDETERMINATE) == 2):
+    if (not exists(arg1) or value_eq(express_getattr(arg1, 'Dim', INDETERMINATE), 2)) or (not exists(arg2) or value_eq(express_getattr(arg2, 'Dim', INDETERMINATE), 2)):
         return None
     else:
         v1 = express_getattr(IfcNormalise(arg1), 'DirectionRatios', INDETERMINATE)
@@ -7808,7 +7872,7 @@ def IfcDimensionsForSiUnit(n):
 def IfcDotProduct(arg1, arg2):
     if not exists(arg1) or not exists(arg2):
         scalar = None
-    elif express_getattr(arg1, 'Dim', INDETERMINATE) != express_getattr(arg2, 'Dim', INDETERMINATE):
+    elif express_not(value_eq(express_getattr(arg1, 'Dim', INDETERMINATE), express_getattr(arg2, 'Dim', INDETERMINATE))):
         scalar = None
     else:
         vec1 = IfcNormalise(arg1)
@@ -7825,14 +7889,14 @@ def IfcFirstProjAxis(zaxis, arg):
     else:
         z = IfcNormalise(zaxis)
         if not exists(arg):
-            if express_getattr(z, 'DirectionRatios', INDETERMINATE) != [1.0, 0.0, 0.0]:
+            if express_not(value_eq(express_getattr(z, 'DirectionRatios', INDETERMINATE), [1.0, 0.0, 0.0])):
                 v = IfcDirection(DirectionRatios=[1.0, 0.0, 0.0])
             else:
                 v = IfcDirection(DirectionRatios=[0.0, 1.0, 0.0])
         else:
-            if express_getattr(arg, 'Dim', INDETERMINATE) != 3:
+            if express_not(value_eq(express_getattr(arg, 'Dim', INDETERMINATE), 3)):
                 return None
-            if express_getattr(IfcCrossProduct(arg, z), 'Magnitude', INDETERMINATE) == 0.0:
+            if value_eq(express_getattr(IfcCrossProduct(arg, z), 'Magnitude', INDETERMINATE), 0.0):
                 return None
             else:
                 v = IfcNormalise(arg)
@@ -7842,14 +7906,14 @@ def IfcFirstProjAxis(zaxis, arg):
     return xaxis
 
 def IfcLeapYear(year):
-    if year % 4 == 0 and year % 100 != 0 or year % 400 == 0:
+    if value_eq(year % 4, 0) and express_not(value_eq(year % 100, 0)) or value_eq(year % 400, 0):
         return True
     else:
         return False
 
 def IfcListToArray(lis, low, u):
     n = sizeof(lis)
-    if n != u - low + 1:
+    if express_not(value_eq(n, u - low + 1)):
         return None
     else:
         res = [express_getitem(lis, 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE)] * n
@@ -7863,7 +7927,7 @@ def IfcLoopHeadToTail(aloop):
     p = True
     n = sizeof(express_getattr(aloop, 'EdgeList', INDETERMINATE))
     for i in range(2, n + 1):
-        p = p and express_getattr(express_getitem(express_getattr(aloop, 'EdgeList', INDETERMINATE), i - 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'EdgeEnd', INDETERMINATE) == express_getattr(express_getitem(express_getattr(aloop, 'EdgeList', INDETERMINATE), i - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'EdgeStart', INDETERMINATE)
+        p = p and identity_eq(express_getattr(express_getitem(express_getattr(aloop, 'EdgeList', INDETERMINATE), i - 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'EdgeEnd', INDETERMINATE), express_getattr(express_getitem(express_getattr(aloop, 'EdgeList', INDETERMINATE), i - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'EdgeStart', INDETERMINATE))
     return p
 
 def IfcMlsTotalThickness(layerset):
@@ -7885,7 +7949,7 @@ def IfcNormalise(arg):
             v.DirectionRatios = express_getattr(express_getattr(arg, 'Orientation', INDETERMINATE), 'DirectionRatios', INDETERMINATE)
             vec.Magnitude = express_getattr(arg, 'Magnitude', INDETERMINATE)
             vec.Orientation = v
-            if express_getattr(arg, 'Magnitude', INDETERMINATE) == 0.0:
+            if value_eq(express_getattr(arg, 'Magnitude', INDETERMINATE), 0.0):
                 return None
             else:
                 vec.Magnitude = 1.0
@@ -7910,7 +7974,7 @@ def IfcNormalise(arg):
     return result
 
 def IfcOrthogonalComplement(vec):
-    if not exists(vec) or express_getattr(vec, 'Dim', INDETERMINATE) != 2:
+    if not exists(vec) or express_not(value_eq(express_getattr(vec, 'Dim', INDETERMINATE), 2)):
         return None
     else:
         result = IfcDirection(DirectionRatios=[-express_getitem(express_getattr(vec, 'DirectionRatios', INDETERMINATE), 2 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), express_getitem(express_getattr(vec, 'DirectionRatios', INDETERMINATE), 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE)])
@@ -7921,7 +7985,7 @@ def IfcPathHeadToTail(apath):
     p = unknown
     n = sizeof(express_getattr(apath, 'EdgeList', INDETERMINATE))
     for i in range(2, n + 1):
-        p = p and express_getattr(express_getitem(express_getattr(apath, 'EdgeList', INDETERMINATE), i - 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'EdgeEnd', INDETERMINATE) == express_getattr(express_getitem(express_getattr(apath, 'EdgeList', INDETERMINATE), i - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'EdgeStart', INDETERMINATE)
+        p = p and identity_eq(express_getattr(express_getitem(express_getattr(apath, 'EdgeList', INDETERMINATE), i - 1 - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'EdgeEnd', INDETERMINATE), express_getattr(express_getitem(express_getattr(apath, 'EdgeList', INDETERMINATE), i - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'EdgeStart', INDETERMINATE))
     return p
 
 def IfcSameAxis2Placement(ap1, ap2, epsilon):
@@ -8000,9 +8064,9 @@ def IfcSecondProjAxis(zaxis, xaxis, arg):
 def IfcShapeRepresentationTypes(reptype, items):
     count = 0
     if express_getattr(reptype, 'lower', INDETERMINATE)() == 'curve2d':
-        count = sizeof([temp for temp in items if 'ifc2x3.ifccurve' in typeof(temp) and express_getattr(temp, 'Dim', INDETERMINATE) == 2])
+        count = sizeof([temp for temp in items if 'ifc2x3.ifccurve' in typeof(temp) and value_eq(express_getattr(temp, 'Dim', INDETERMINATE), 2)])
     elif express_getattr(reptype, 'lower', INDETERMINATE)() == 'annotation2d':
-        count = sizeof([temp for temp in items if sizeof(typeof(temp) * ['ifc2x3.ifcpoint', 'ifc2x3.ifccurve', 'ifc2x3.ifcgeometriccurveset', 'ifc2x3.ifcannotationfillarea', 'ifc2x3.ifcdefinedsymbol', 'ifc2x3.ifctextliteral', 'ifc2x3.ifcdraughtingcallout']) == 1])
+        count = sizeof([temp for temp in items if value_eq(sizeof(typeof(temp) * ['ifc2x3.ifcpoint', 'ifc2x3.ifccurve', 'ifc2x3.ifcgeometriccurveset', 'ifc2x3.ifcannotationfillarea', 'ifc2x3.ifcdefinedsymbol', 'ifc2x3.ifctextliteral', 'ifc2x3.ifcdraughtingcallout']), 1)])
     elif express_getattr(reptype, 'lower', INDETERMINATE)() == 'geometricset':
         count = sizeof([temp for temp in items if 'ifc2x3.ifcgeometricset' in typeof(temp) or 'ifc2x3.ifcpoint' in typeof(temp) or 'ifc2x3.ifccurve' in typeof(temp) or ('ifc2x3.ifcsurface' in typeof(temp))])
     elif express_getattr(reptype, 'lower', INDETERMINATE)() == 'geometriccurveset':
@@ -8035,7 +8099,7 @@ def IfcShapeRepresentationTypes(reptype, items):
         count = sizeof([temp for temp in items if 'ifc2x3.ifcmappeditem' in typeof(temp)])
     else:
         return None
-    return count == sizeof(items)
+    return value_eq(count, sizeof(items))
 
 def IfcTopologyRepresentationTypes(reptype, items):
     count = 0
@@ -8053,13 +8117,13 @@ def IfcTopologyRepresentationTypes(reptype, items):
         return True
     else:
         return None
-    return count == sizeof(items)
+    return value_eq(count, sizeof(items))
 
 def IfcUniquePropertyName(properties):
     names = express_set([])
     for i in range(1, hiindex(properties) + 1):
         names = names + express_getattr(express_getitem(properties, i - EXPRESS_ONE_BASED_INDEXING, INDETERMINATE), 'Name', INDETERMINATE)
-    return sizeof(names) == sizeof(properties)
+    return value_eq(sizeof(names), sizeof(properties))
 
 def IfcValidCalendarDate(date):
     if not 1 <= express_getattr(date, 'DayComponent', INDETERMINATE) <= 31:
@@ -8087,7 +8151,7 @@ def IfcValidTime(time):
         return True
 
 def IfcVectorDifference(arg1, arg2):
-    if (not exists(arg1) or not exists(arg2)) or express_getattr(arg1, 'Dim', INDETERMINATE) != express_getattr(arg2, 'Dim', INDETERMINATE):
+    if (not exists(arg1) or not exists(arg2)) or express_not(value_eq(express_getattr(arg1, 'Dim', INDETERMINATE), express_getattr(arg2, 'Dim', INDETERMINATE))):
         return None
     else:
         if 'ifc2x3.ifcvector' in typeof(arg1):
@@ -8119,7 +8183,7 @@ def IfcVectorDifference(arg1, arg2):
     return result
 
 def IfcVectorSum(arg1, arg2):
-    if (not exists(arg1) or not exists(arg2)) or express_getattr(arg1, 'Dim', INDETERMINATE) != express_getattr(arg2, 'Dim', INDETERMINATE):
+    if (not exists(arg1) or not exists(arg2)) or express_not(value_eq(express_getattr(arg1, 'Dim', INDETERMINATE), express_getattr(arg2, 'Dim', INDETERMINATE))):
         return None
     else:
         if 'ifc2x3.ifcvector' in typeof(arg1):
