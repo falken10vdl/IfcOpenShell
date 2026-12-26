@@ -414,7 +414,7 @@ class IfcCsv:
                 df.to_excel(writer, sheet_name=sheet_name, index=False)
 
     def set_cell_value(self, cell, value):
-        for item in cell.childNodes:
+        for item in list(cell.childNodes):
             cell.removeChild(item)
 
         if isinstance(value, (int, float)):
