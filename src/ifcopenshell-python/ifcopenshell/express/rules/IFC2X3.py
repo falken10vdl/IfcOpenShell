@@ -197,6 +197,7 @@ def typeof(inst):
     return express_set('.'.join((schema_name, name)) for name in names)
 
 class indeterminate_type:
+    __hash__ = object.__hash__
 
     def __bool__(self):
         return False
