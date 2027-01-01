@@ -91,6 +91,7 @@ classes = (
     operator.UnassignLibraryDeclaration,
     operator.UnlinkIfc,
     operator.UnloadLink,
+    operator.UpdateLibraryElement,
     workspace.ExploreHotkey,
     operator.GenerateUVMap,
     prop.LibraryBreadcrumb,
