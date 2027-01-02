@@ -87,7 +87,10 @@ member and a connection that close as the connection check takes them, so that a
 connection or beside a support, or a support drawn a hair off a slab, is meshed and tied as one drawn exactly.
 
 A relationship that states no condition, or leaves a value of its condition unset, is rigid in that
-direction. A connection's own condition is free where it leaves a value unset.
+direction. A connection's own condition is free where it leaves a value unset. A stiffness in a relationship's
+condition is a spring between the member and the connection, along the relationship's axes, as at the end of a beam
+with a semi-rigid joint. A stiffness in a connection's own condition is a spring to the ground, along the connection's
+axes.
 
 A member may meet only part of a curve connection's line: a beam crossing a line support that a slab or
 another beam lies along, or one of two beams lying end to end along it. The member is tied to the line where
@@ -243,9 +246,10 @@ The table has one row per member, load case or combination, and node of the memb
 ``MFZ``; surface members ``NXX``, ``NYY``, ``NXY``, ``MXX``, ``MYY``, ``MXY``), with the node's position.
 Reactions have one row per case and support point, ``FX`` to ``MZ`` in global axes: the forces the supports
 apply to the structure, the ground restraints and the forces of the springs to the ground. A point where two
-supports meet is one row naming both. Values are written to CSV, JSON and IFC with nine significant digits, a
-change of 5e-10 of each value at most, in shorter files; ``Ifc2CA.read_results`` returns them with every
-digit.
+supports meet is one row naming both. Results written into an IFC file that holds results of the same kind for the
+case, from an earlier run of ifc2ca, take their place; any other results of the case stay. Values are written
+to CSV, JSON and IFC with nine significant digits, a change of 5e-10 of each value at most, in shorter files;
+``Ifc2CA.read_results`` returns them with every digit.
 
 The internal forces at a node of a member are the mean over the member's own elements that meet there. Between
 the ends of a curve member they may jump where a point connection joins it, with a support, a load or another

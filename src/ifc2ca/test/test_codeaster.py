@@ -461,12 +461,12 @@ def test_beams_along_parts_of_a_sprung_line_settle_evenly(shells, analyse, lengt
     """Each beam's spring stands for the length of the line it lies on, not the half segment past its end: under
     a uniform load the two beams settle alike, their joined ends as their far ends, by about the load over the
     stiffness (the springs act at the nodes, so the settlement varies along a beam by a fraction of a percent).
-    The reactions, and the equilibrium check made with them, are not checked: they do not cover a support joined
-    to its members by springs (results.py). Beams of 2.15 m are meshed into segments of 0.43 m, whose nodes on a
-    beam and on the line may differ by rounding: Code_Aster refused the spring between two such nodes as a segment
-    of non-zero length (MODELISA_90)."""
+    The line, which the springs join to the beams, carries the load. Beams of 2.15 m are meshed into segments of
+    0.43 m, whose nodes on a beam and on the line may differ by rounding: Code_Aster refused the spring between two
+    such nodes as a segment of non-zero length (MODELISA_90)."""
     analysis = analyse(shells.sprung_beams(length), f"sprung_beams_{length:g}", 0.5)
     q, k = shells.SPRUNG_LOAD, shells.SPRUNG_K
+    assert_balanced(analysis, [(0.0, 0.0, -2 * q * length)])
     settled = {}
     for name in ("Left", "Right"):
         nodes = analysis.nodes(analysis.group(name, "Line"))
@@ -475,6 +475,37 @@ def test_beams_along_parts_of_a_sprung_line_settle_evenly(shells, analyse, lengt
     assert right == pytest.approx(left, rel=1e-6)
     assert left[-1] == pytest.approx(left[0], rel=1e-6)
     assert np.mean(left) == pytest.approx(-q / k, rel=1e-2)
+
+
+@pytest.mark.parametrize(
+    "arm, ground, options",
+    [
+        (0.0, False, {}),
+        (0.5, False, {}),
+        (0.5, True, {}),
+        (0.0, False, {"turned": True}),
+        (0.0, False, {"beside": 2e-6}),
+    ],
+)
+def test_a_column_turns_on_the_springs_of_its_foot(shells, analyse, arm, ground, options):
+    """A load P at the top of a column of length h moves it by P h^3 / 3EI, and by P h^2 / K for the spring at its foot,
+    K being the one about the column's own axis across the load. Where the base turns on a spring G to the ground
+    as well, a further P H^2 / G, H being the height above the base. The base reacts with P and its moment P H, through
+    the spring of the relationship and, with arm, through the eccentricity. The same with the relationship's axes turned
+    and its stiffnesses swapped, and with the base drawn a rounding error beside the foot: Code_Aster refuses a spring of
+    any length, so the foot is moved onto the base."""
+    analysis = analyse(shells.sprung_column(arm, ground, **options), f"column_{arm:g}_{ground:d}", 0.5)
+    p, high = shells.SWAY_LOAD, shells.SWAY_H
+    h, ei = high - arm, shells.CONCRETE["E"] * shells.SWAY_SIDE**4 / 12
+    assert_balanced(analysis, [(p, 0.0, 0.0), (0.0, p, 0.0)])
+    for case, k in enumerate((shells.SWAY_KY, shells.SWAY_KZ)):
+        expected = p * h**3 / (3 * ei) + p * h**2 / k + (p * high**2 / shells.SWAY_GROUND if ground else 0.0)
+        assert analysis.largest(case, case) == pytest.approx(expected, rel=1e-6)
+    along_x, along_y = [row for row in analysis.rows if row["result"] == "Reactions"]
+    assert [along_x[k] for k in results.REACTIONS] == pytest.approx([-p, 0, 0, 0, -p * high, 0], abs=1e-6 * p)
+    # The load along y passes the base at the distance it is drawn beside the column.
+    twist = p * options.get("beside", 0.0)
+    assert [along_y[k] for k in results.REACTIONS] == pytest.approx([0, -p, 0, p * high, 0, twist], abs=1e-6 * p)
 
 
 def test_a_beam_along_part_of_a_line_support_is_held_where_it_lies(shells, analyse):

@@ -21,6 +21,7 @@
 """A stiffness by length on a curve connection becomes, at each node, that stiffness times the node's length,
 measured by the command file on the mesh it reads."""
 
+import numpy as np
 import pytest
 from fake_mesh import FakeMesh
 
@@ -193,6 +194,61 @@ def test_a_quadratic_connection_is_refused_by_name():
             groups.__getitem__,
             [{"cells": "CC_1_0D", "line": "CC_1", "CARA": "K_TR_D_N", "VALE": K}],
         )
+
+
+def _command_file(ifc_file, tmp_path):
+    """The command file of a model, and its data once written."""
+    project = Ifc2CA(ifc_file=ifc_file)
+    data = project.parse_model(project.get_models()[0])
+    path = tmp_path / "model.comm"
+    CommandFileConstructor(data).create_comm(path, ["LC"])
+    return "".join(path.read_text().split()), data
+
+
+@pytest.mark.parametrize("arm", [0.0, 0.5])
+def test_the_springs_of_a_member_at_a_point_connection_are_written(shells, tmp_path, arm):
+    """On the segment between the member and the connection, or the end of an eccentric relationship's rigid arm, in
+    the axes of the relationship: a column's own x is vertical and its y is across global x."""
+    text, data = _command_file(shells.sprung_column(arm), tmp_path)
+    base = next(conn for conn in data["connections"] if conn["Name"] == "Base")
+    (segment,) = [rel["springGroupName"] for rel in base["related_members"]]
+    assert segment.startswith("CM_") and "_1DS_PC_" in segment
+    stiffnesses = f"(0.0,0.0,0.0,0.0,{shells.SWAY_KY},{shells.SWAY_KZ})"
+    assert f"GROUP_MA=('{segment}',),PHENOMENE='MECANIQUE',MODELISATION='DIS_TR'" in text
+    assert f"GROUP_MA=('{segment}',),CARA='K_TR_D_L',VALE={stiffnesses},REPERE='LOCAL'" in text
+    axes = text.split(f"GROUP_MA=('{segment}',),CARA='VECT_X_Y',VALE=(")[1].split(")")[0]
+    assert [float(v) for v in axes.split(",")] == pytest.approx([0, 0, 1, 0, -1, 0])
+
+
+def test_the_axes_of_a_relationships_condition_are_given_along_the_members_own(shells):
+    """A column whose own x is up, y along global -y and z along global x, and a condition turned a quarter about that x:
+    its y is the column's z and its z the column's -y."""
+    project = Ifc2CA(ifc_file=shells.sprung_column(turned=True))
+    data = project.parse_model(project.get_models()[0])
+    (column,) = data["members"]
+    assert np.array(column["orientation"]) == pytest.approx(np.array([[0, 0, 1], [0, -1, 0], [1, 0, 0]]))
+    (foot,) = [rel for rel in column["connections"] if isinstance(rel["appliedCondition"]["dry"], float)]
+    assert np.array(foot["orientation"]) == pytest.approx(np.array([[0, 0, 1], [1, 0, 0], [0, 1, 0]]))
+
+
+def test_a_relationship_without_springs_gets_none_at_a_point_connection(shells, tmp_path):
+    text, data = _command_file(shells.hinged_frame(), tmp_path)
+    assert all(rel["springGroupName"] is None for conn in data["connections"] for rel in conn["related_members"])
+    assert "K_TR_D_L" not in text and "_1DS_" not in text
+
+
+def test_a_point_connection_reached_by_springs_alone_is_not_restrained(shells, tmp_path, caplog):
+    """A knee whose members both turn on springs: restrained in rotation, each spring would hold its member to the
+    ground."""
+    ifc_file = shells.hinged_frame(column="rotspring:1e7")
+    conditions = {condition.Name: condition for condition in ifc_file.by_type("IfcBoundaryNodeCondition")}
+    for rel in ifc_file.by_type("IfcRelConnectsStructuralMember"):
+        if rel.AppliedCondition == conditions["pinned"]:
+            rel.AppliedCondition = conditions["rotspring:1e7"]
+    _, data = _command_file(ifc_file, tmp_path)
+    (knee,) = [conn for conn in data["connections"] if conn["Name"] == "Knee"]
+    assert knee["free_directions"] == [] and knee["liaisons"]["names"] == []
+    assert not [record for record in caplog.records if record.levelname == "WARNING"]
 
 
 def test_the_command_file_works_out_the_springs_on_the_mesh_it_reads(shells, tmp_path):
