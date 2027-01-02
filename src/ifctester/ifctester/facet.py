@@ -23,6 +23,7 @@ import copy
 import re
 import warnings
 from collections.abc import Sequence
+from decimal import Decimal, InvalidOperation
 from functools import cache, lru_cache
 from logging import Logger
 from typing import TYPE_CHECKING, Any, Literal, Optional, TypedDict, Union
@@ -42,9 +43,9 @@ def cast_to_value(from_value, to_value):
     try:
         target_type = type(to_value).__name__
         if target_type == "int":
-            # Casting str -> float means that notation like '1e3' is preserved
-            # We do not cast to int because 42.0 == 42 and 42.3 != 42
-            return float(from_value)
+            # Preserve decimal and scientific notation without rounding large integers.
+            value = Decimal(from_value)
+            return value if value.is_finite() else None
         elif target_type == "bool":
             if from_value in ("true", "1"):
                 return True
@@ -52,7 +53,7 @@ def cast_to_value(from_value, to_value):
                 return False
             return None
         return builtins.__dict__[target_type](from_value)
-    except ValueError:
+    except (ValueError, InvalidOperation):
         pass
 
 
